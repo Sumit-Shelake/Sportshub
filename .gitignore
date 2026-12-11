@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment Variables (Secrets)
+.env
+.env.*
+!.env.example
+
+# Build Outputs
+dist/
+build/
+
+# Python ML Service
+venv/
+**/venv/
+__pycache__/
+*.pyc
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
