@@ -6,3 +6,190 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+// ==========================================
+// ENUMS (Sports Science & Goal Directions)
+// ==========================================
+
+enum MetricDirection {
+  HIGHER_IS_BETTER // e.g., Weight (kg), Distance (m), Reps, Jump Height (cm)
+  LOWER_IS_BETTER  // e.g., 5K Run Time (min), 100m Sprint Time (sec)
+}
+
+enum AimStatus {
+  ACTIVE
+  ACHIEVED
+  PAUSED
+}
+
+enum CompetitionLevel {
+  CLUB
+  COLLEGE
+  DISTRICT
+  STATE
+  NATIONAL
+  INTERNATIONAL
+  OTHER
+}
+
+// ==========================================
+// CORE MODELS - PART 1 (Users, Sports, Aims)
+// ==========================================
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  bio          String?
+  dateOfBirth  DateTime?
+  gender       String?
+  heightCm     Float?
+  weightKg     Float?
+  avatarUrl    String?
+  isPrivate    Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  sports       AthleteSport[]
+  aims         Aim[]
+  workoutTypes WorkoutType[]
+  workoutLogs  WorkoutLog[]
+  achievements Achievement[]
+
+  @@index([email])
+}
+
+model AthleteSport {
+  id        String   @id @default(uuid())
+  userId    String
+  name      String   // e.g., "Running", "Powerlifting", "Swimming"
+  category  String?  // e.g., "Endurance", "Strength", "Aquatics"
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  aims         Aim[]
+  workoutTypes WorkoutType[]
+  workoutLogs  WorkoutLog[]
+  achievements Achievement[]
+
+  @@unique([userId, name])
+  @@index([userId, isActive])
+}
+
+model Aim {
+  id               String          @id @default(uuid())
+  userId           String
+  sportId          String
+  title            String          // e.g., "5K ko 23:30 mein daudna"
+  metricName       String          // e.g., "Time", "Weight", "Distance"
+  unit             String          // e.g., "min", "sec", "kg", "km"
+  direction        MetricDirection @default(HIGHER_IS_BETTER)
+  baselineValue    Float           // Starting point
+  targetValue      Float           // Goal number
+  currentBestValue Float?          // Auto-recalculated from WorkoutLogs (updates on log add/edit/delete)
+  deadline         DateTime
+  status           AimStatus       @default(ACTIVE)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  // Relations
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sport            AthleteSport    @relation(fields: [sportId], references: [id], onDelete: Cascade)
+  linkedWorkouts   WorkoutType[]
+
+  @@index([userId, sportId, status])
+}
+
+// ==========================================
+// CORE MODELS - PART 2 (Workouts, Logs, Resume)
+// ==========================================
+
+model WorkoutType {
+  id                String          @id @default(uuid())
+  userId            String
+  sportId           String
+  linkedAimId       String?         // Optional link to an Aim for automatic progress updates
+  name              String          // e.g., "Tempo Run", "Bench Press", "100m Sprint"
+  description       String?
+  primaryMetricName String          // e.g., "Time", "Weight", "Distance"
+  primaryMetricUnit String          // e.g., "min", "kg", "sec"
+  direction         MetricDirection @default(HIGHER_IS_BETTER)
+  
+  // Dynamic JSON array for extra fields: e.g., [{"name": "Reps", "unit": "count"}, {"name": "Distance", "unit": "km"}]
+  customFields      Json            @default("[]")
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  // Relations
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sport             AthleteSport    @relation(fields: [sportId], references: [id], onDelete: Cascade)
+  linkedAim         Aim?            @relation(fields: [linkedAimId], references: [id], onDelete: SetNull)
+  logs              WorkoutLog[]
+
+  // Same sport cannot have two workout types with the exact same name
+  @@unique([sportId, name])
+  @@index([userId, sportId])
+}
+
+model WorkoutLog {
+  id              String      @id @default(uuid())
+  userId          String
+  sportId         String
+  workoutTypeId   String
+  performedAt     DateTime    @default(now()) // Date of training session
+  
+  // Performance Metrics
+  primaryValue    Float       // Main value used for PB, Trends & Aim (e.g., 24.2 mins or 100 kg)
+  customValues    Json        @default("{}")  // Extra values: e.g., {"Reps": 8, "Sets": 4, "Distance": 5}
+  
+  // Sports Science Load Metrics (Foster's Session-RPE Method)
+  durationMinutes Float       // Session duration in minutes (e.g., 45)
+  rpe             Int         // Rate of Perceived Exertion: 1 (Very Easy) to 10 (Max Effort)
+  trainingLoad    Float       // Auto-calculated: durationMinutes * rpe (Arbitrary Units)
+  
+  // Auto-Detected Flags
+  isPersonalBest  Boolean     @default(false) // Dynamically recalculated if logs are added or deleted
+  notes           String?
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  // Relations
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sport           AthleteSport @relation(fields: [sportId], references: [id], onDelete: Cascade)
+  workoutType     WorkoutType @relation(fields: [workoutTypeId], references: [id], onDelete: Cascade)
+
+  // Fast indexes for Analytics Sheets, PB recalculations, and 28-day ACWR Rolling Windows
+  @@index([userId, sportId, performedAt])
+  @@index([workoutTypeId, performedAt])
+  @@index([workoutTypeId, primaryValue])
+}
+
+model Achievement {
+  id                  String           @id @default(uuid())
+  userId              String
+  sportId             String
+  title               String           // e.g., "Gold Medal - 5000m Race"
+  competitionName     String           // e.g., "All India Inter-University Athletics"
+  level               CompetitionLevel @default(DISTRICT)
+  eventDate           DateTime
+  positionOrMedal     String?          // e.g., "1st Place / Gold", "Finalist"
+  officialRecordValue String?          // e.g., "23:45.12"
+  certificateUrl      String?          // Cloudinary URL
+  certificatePublicId String?          // Cloudinary Public ID (for clean deletion)
+  notes               String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  // Relations
+  user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sport               AthleteSport     @relation(fields: [sportId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sportId, eventDate])
+}
