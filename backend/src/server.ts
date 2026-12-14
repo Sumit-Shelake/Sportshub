@@ -4,14 +4,17 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import { env } from './config/env';
 import { prisma } from './config/db';
+import authRoutes from './routes/auth.routes';
 
 const app: Application = express();
 
+// Middlewares
 app.use(helmet());
 app.use(cors());
 app.use(express.json());
 app.use(morgan('dev'));
 
+// System Health Check
 app.get('/api/health', async (_req: Request, res: Response) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -31,6 +34,9 @@ app.get('/api/health', async (_req: Request, res: Response) => {
     });
   }
 });
+
+// API Routes
+app.use('/api/auth', authRoutes);
 
 const PORT = Number(env.PORT) || 5000;
 
