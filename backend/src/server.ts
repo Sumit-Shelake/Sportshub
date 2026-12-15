@@ -4,7 +4,11 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import { env } from './config/env';
 import { prisma } from './config/db';
+
+// Route Imports
 import authRoutes from './routes/auth.routes';
+import sportRoutes from './routes/sport.routes';
+import profileRoutes from './routes/profile.routes';
 
 const app: Application = express();
 
@@ -37,6 +41,8 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 
 // API Routes
 app.use('/api/auth', authRoutes);
+app.use('/api/sports', sportRoutes);
+app.use('/api/profile', profileRoutes);
 
 const PORT = Number(env.PORT) || 5000;
 
