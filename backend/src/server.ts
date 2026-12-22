@@ -9,6 +9,11 @@ import { prisma } from './config/db';
 import authRoutes from './routes/auth.routes';
 import sportRoutes from './routes/sport.routes';
 import profileRoutes from './routes/profile.routes';
+import aimRoutes from './routes/aim.routes';
+
+// Middleware Imports
+import { notFoundHandler } from './middlewares/not-found.middleware';
+import { globalErrorHandler } from './middlewares/error.middleware';
 
 const app: Application = express();
 
@@ -43,6 +48,13 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/sports', sportRoutes);
 app.use('/api/profile', profileRoutes);
+app.use('/api/aims', aimRoutes);
+
+// 404 Catch-All Handler
+app.use(notFoundHandler);
+
+// Centralized Global Error Handler
+app.use(globalErrorHandler);
 
 const PORT = Number(env.PORT) || 5000;
 
