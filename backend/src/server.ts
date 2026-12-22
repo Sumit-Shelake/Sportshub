@@ -10,6 +10,8 @@ import authRoutes from './routes/auth.routes';
 import sportRoutes from './routes/sport.routes';
 import profileRoutes from './routes/profile.routes';
 import aimRoutes from './routes/aim.routes';
+import workoutTypeRoutes from './routes/workout-type.routes';
+import workoutLogRoutes from './routes/workout-log.routes';
 
 // Middleware Imports
 import { notFoundHandler } from './middlewares/not-found.middleware';
@@ -49,6 +51,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/sports', sportRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/aims', aimRoutes);
+app.use('/api/workout-types', workoutTypeRoutes);
+app.use('/api/workout-logs', workoutLogRoutes);
 
 // 404 Catch-All Handler
 app.use(notFoundHandler);
