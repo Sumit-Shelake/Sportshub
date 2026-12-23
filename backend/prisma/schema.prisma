@@ -57,7 +57,7 @@ model User {
   workoutTypes WorkoutType[]
   workoutLogs  WorkoutLog[]
   achievements Achievement[]
-
+  weeklySnapshots WeeklySnapshot[]
   @@index([email])
 }
 
@@ -192,4 +192,26 @@ model Achievement {
   sport               AthleteSport     @relation(fields: [sportId], references: [id], onDelete: Cascade)
 
   @@index([userId, sportId, eventDate])
+}
+model WeeklySnapshot {
+  id              String   @id @default(uuid())
+  userId          String
+  sportId         String?
+  weekStartDate   DateTime // Monday of that week
+  weekEndDate     DateTime // Sunday of that week
+  totalSessions   Int      @default(0)
+  totalLoad       Float    @default(0)
+  avgRPE          Float    @default(0)
+  avgDuration     Float    @default(0)
+  acwr            Float    @default(0)
+  acwrZone        String   @default("OPTIMAL")
+  personalBests   Int      @default(0)
+  activeDays      Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  // Relations
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sportId, weekStartDate])
+  @@index([userId, weekStartDate])
 }

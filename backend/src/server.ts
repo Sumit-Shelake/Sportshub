@@ -12,10 +12,18 @@ import profileRoutes from './routes/profile.routes';
 import aimRoutes from './routes/aim.routes';
 import workoutTypeRoutes from './routes/workout-type.routes';
 import workoutLogRoutes from './routes/workout-log.routes';
+import analyticsRoutes from './routes/analytics.routes';
+import achievementRoutes from './routes/achievement.routes';
+import resumeRoutes from './routes/resume.routes';
+import privacyRoutes from './routes/privacy.routes';
+import snapshotRoutes from './routes/snapshot.routes';
 
 // Middleware Imports
 import { notFoundHandler } from './middlewares/not-found.middleware';
 import { globalErrorHandler } from './middlewares/error.middleware';
+
+// Cron Scheduler
+import { startCronJobs } from './services/cron/scheduler';
 
 const app: Application = express();
 
@@ -53,6 +61,11 @@ app.use('/api/profile', profileRoutes);
 app.use('/api/aims', aimRoutes);
 app.use('/api/workout-types', workoutTypeRoutes);
 app.use('/api/workout-logs', workoutLogRoutes);
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/achievements', achievementRoutes);
+app.use('/api/resume', resumeRoutes);
+app.use('/api/privacy', privacyRoutes);
+app.use('/api/snapshots', snapshotRoutes);
 
 // 404 Catch-All Handler
 app.use(notFoundHandler);
@@ -65,6 +78,9 @@ const PORT = Number(env.PORT) || 5000;
 if (env.NODE_ENV !== 'test') {
   app.listen(PORT, () => {
     console.log(`🚀 SportsHub Backend running on http://localhost:${PORT}/api/health`);
+
+    // Start Cron Jobs after server is running
+    startCronJobs();
   });
 }
 
