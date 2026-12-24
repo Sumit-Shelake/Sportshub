@@ -112,3 +112,107 @@ export interface ACWRAnalytics {
   strain: number;
   recommendation: string;
 }
+
+export interface HeatmapDay {
+  date: string;
+  sessionCount: number;
+  totalLoad: number;
+  hasPb: boolean;
+}
+
+export interface ConsistencyData {
+  currentStreak: number;
+  activeDays7d: number;
+  activeDays28d: number;
+  weeklyFrequency: number;
+  consistencyScore: number;
+  heatmapData: HeatmapDay[];
+}
+
+export interface PbTimelineEntry {
+  logId: string;
+  performedAt: string;
+  value: number;
+  unit: string;
+  improvementDelta: number;
+  durationMinutes: number;
+  rpe: number;
+}
+
+export interface TrendPoint {
+  id: string;
+  date: string;
+  value: number;
+  rpe: number;
+  duration: number;
+  trainingLoad: number;
+  isPb: boolean;
+}
+
+export interface WorkoutSheetData {
+  workoutType: WorkoutType;
+  currentBest: number | null;
+  firstRecord: number | null;
+  improvementPercent: number;
+  totalSessions: number;
+  efficiencyIndex: number;
+  trend: TrendPoint[];
+  pbTimeline: PbTimelineEntry[];
+  logs: WorkoutLog[];
+}
+
+export interface AimProgressReport {
+  aimId: string;
+  title: string;
+  metricName: string;
+  unit: string;
+  direction: Direction;
+  baselineValue: number;
+  targetValue: number;
+  currentBestValue: number;
+  progressPercent: number;
+  daysRemaining: number | null;
+  requiredRatePerWeek: number | null;
+  status: AimStatus;
+  isAchieved: boolean;
+}
+
+export interface Achievement {
+  id: string;
+  userId: string;
+  sportId: string;
+  title: string;
+  competitionName: string;
+  level: string;
+  eventDate: string;
+  positionOrMedal?: string | null;
+  officialRecordValue?: string | null;
+  certificateUrl?: string | null;
+  certificatePublicId?: string | null;
+  notes?: string | null;
+  createdAt: string;
+}
+
+export interface VerifiedPb {
+  workoutTypeId: string;
+  workoutName: string;
+  primaryMetricName: string;
+  primaryMetricUnit: string;
+  direction: Direction;
+  bestValue: number;
+  performedAt: string;
+}
+
+export interface DigitalResumeData {
+  athlete: User;
+  sports: AthleteSport[];
+  activeSport: AthleteSport;
+  verifiedPersonalBests: VerifiedPb[];
+  achievements: Achievement[];
+  aims: Aim[];
+  trainingConsistency: {
+    activeDays28d: number;
+    totalLoad28d: number;
+    weeklyFrequency: number;
+  };
+}
