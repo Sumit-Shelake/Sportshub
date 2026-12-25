@@ -50,3 +50,17 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// Readable error text for forms: shows server message + which fields failed
+export const getApiError = (err: any, fallback: string): string => {
+  if (!err?.response) {
+    return `Server se connect nahi ho paya. Backend chal raha hai? (${err?.message ?? 'network error'})`;
+  }
+  const data = err.response.data;
+  const fields = data?.errors && typeof data.errors === 'object'
+    ? Object.entries(data.errors)
+        .map(([key, val]) => `${key}: ${Array.isArray(val) ? val.join(', ') : String(val)}`)
+        .join(' | ')
+    : '';
+  return [data?.message || data?.error || fallback, fields].filter(Boolean).join(' - ');
+};

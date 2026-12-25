@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Edit3, Trash2, AlertCircle } from 'lucide-react';
 import type { WorkoutLog } from '../../types';
-import { apiClient } from '../../api/client';
+import { apiClient, getApiError } from '../../api/client';
 import { RpeSlider } from '../logger/RpeSlider';
 
 interface LogEditModalProps {
@@ -42,7 +42,7 @@ export const LogEditModal: React.FC<LogEditModalProps> = ({
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err.response?.data?.message || err.response?.data?.error || 'Failed to update log.');
+      setError(getApiError(err, 'Failed to update log.'));
     } finally {
       setIsSubmitting(false);
     }

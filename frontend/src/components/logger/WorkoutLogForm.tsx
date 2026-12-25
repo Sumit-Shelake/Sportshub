@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { PlusCircle, Clock, Zap, Trophy, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { apiClient } from '../../api/client';
+import { apiClient, getApiError } from '../../api/client';
 import type { WorkoutType } from '../../types';
 import { RpeSlider } from './RpeSlider';
 
@@ -75,9 +75,7 @@ export const WorkoutLogForm: React.FC<WorkoutLogFormProps> = ({
       setNotes('');
       onLogSuccess();
     } catch (err: any) {
-      setError(
-        err.response?.data?.message || err.response?.data?.error || 'Failed to record workout session.'
-      );
+      setError(getApiError(err, 'Failed to record workout session.'));
     } finally {
       setIsLoading(false);
     }

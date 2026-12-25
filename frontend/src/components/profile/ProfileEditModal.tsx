@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, User, Ruler, Weight, Calendar, AlertCircle } from 'lucide-react';
 import type { User as UserType } from '../../types';
-import { apiClient } from '../../api/client';
+import { apiClient, getApiError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 
 interface ProfileEditModalProps {
@@ -50,7 +50,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err.response?.data?.message || err.response?.data?.error || 'Failed to update athlete profile.');
+      setError(getApiError(err, 'Failed to update athlete profile.'));
     } finally {
       setIsSubmitting(false);
     }

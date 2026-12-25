@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Dumbbell, Plus, Trash2, Link as LinkIcon, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { apiClient } from '../../api/client';
+import { apiClient, getApiError } from '../../api/client';
 import type { Aim, CustomFieldDefinition, Direction, WorkoutType } from '../../types';
 import { queryClient } from '../../queryClient';
 
@@ -101,12 +101,7 @@ export const WorkoutTypeModal: React.FC<WorkoutTypeModalProps> = ({
       onClose();
     } catch (err: any) {
       console.error('Failed to save workout template:', err);
-      setError(
-        err.response?.data?.message ||
-        err.response?.data?.error ||
-        err.message ||
-        'Failed to save workout template.'
-      );
+      setError(getApiError(err, 'Failed to save workout template.'));
     } finally {
       setIsSubmitting(false);
     }

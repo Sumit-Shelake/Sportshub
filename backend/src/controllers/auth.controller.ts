@@ -190,12 +190,22 @@ export const getMe = async (req: AuthenticatedRequest, res: Response): Promise<v
       return;
     }
 
-    const activeSport = user.sports.find((s) => s.isActive) || user.sports[0] || null;
+    // Older accounts (registered before the sport-name bug was fixed) have no sport.
+    // Create a default one so the app is usable.
+    let sports = user.sports;
+    if (sports.length === 0) {
+      const created = await prisma.athleteSport.create({
+        data: { userId: user.id, name: 'General Athletics', category: 'General', isActive: true },
+      });
+      sports = [created];
+    }
+
+    const activeSport = sports.find((s: { isActive: boolean }) => s.isActive) || sports[0] || null;
 
     res.status(200).json({
       status: 'success',
       data: {
-        user,
+        user: { ...user, sports },
         activeSport,
       },
     });

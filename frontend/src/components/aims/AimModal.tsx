@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Target, Calendar, TrendingUp, TrendingDown, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { apiClient } from '../../api/client';
+import { apiClient, getApiError } from '../../api/client';
 import type { Aim, Direction } from '../../types';
 import { queryClient } from '../../queryClient';
 
@@ -33,7 +33,10 @@ export const AimModal: React.FC<AimModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeSport) return;
+    if (!activeSport) {
+      setError('Koi active sport nahi mila. Pehle top bar se ek sport add/select karo.');
+      return;
+    }
 
     setError(null);
     setIsSubmitting(true);
@@ -61,7 +64,7 @@ export const AimModal: React.FC<AimModalProps> = ({
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err.response?.data?.message || err.response?.data?.error || 'Failed to save Aim target.');
+      setError(getApiError(err, 'Failed to save Aim target.'));
     } finally {
       setIsSubmitting(false);
     }

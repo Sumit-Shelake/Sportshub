@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Plus, Dumbbell, Trash2, Check } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { apiClient } from '../../api/client';
+import { apiClient, getApiError } from '../../api/client';
 
 interface SportModalProps {
   isOpen: boolean;
@@ -14,6 +14,7 @@ export const SportModal: React.FC<SportModalProps> = ({ isOpen, onClose }) => {
   const [newSportName, setNewSportName] = useState('');
   const [newSportCategory, setNewSportCategory] = useState('Athletics');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [sportError, setSportError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -21,10 +22,11 @@ export const SportModal: React.FC<SportModalProps> = ({ isOpen, onClose }) => {
     e.preventDefault();
     if (!newSportName.trim()) return;
 
+    setSportError(null);
     setIsSubmitting(true);
     try {
       await apiClient.post('/sports', {
-        name: newSportName,
+        name: newSportName.trim(),
         category: newSportCategory,
       });
       await refreshProfile();
@@ -32,6 +34,7 @@ export const SportModal: React.FC<SportModalProps> = ({ isOpen, onClose }) => {
       setIsAdding(false);
     } catch (err) {
       console.error('Failed to create sport', err);
+      setSportError(getApiError(err, 'Sport save nahi ho paya.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -118,6 +121,9 @@ export const SportModal: React.FC<SportModalProps> = ({ isOpen, onClose }) => {
           </button>
         ) : (
           <form onSubmit={handleCreateSport} className="space-y-3 pt-2 border-t border-dark-800">
+            {sportError && (
+              <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">{sportError}</p>
+            )}
             <input
               type="text"
               required

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Award, Upload, AlertCircle, FileText } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { apiClient } from '../../api/client';
+import { apiClient, getApiError } from '../../api/client';
 
 interface AchievementModalProps {
   isOpen: boolean;
@@ -55,7 +55,7 @@ export const AchievementModal: React.FC<AchievementModalProps> = ({
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err.response?.data?.message || err.response?.data?.error || 'Failed to upload achievement.');
+      setError(getApiError(err, 'Failed to upload achievement.'));
     } finally {
       setIsSubmitting(false);
     }
