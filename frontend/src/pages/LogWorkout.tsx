@@ -17,7 +17,7 @@ export const LogWorkout: React.FC = () => {
     queryFn: async () => {
       if (!activeSport) return [];
       const res = await apiClient.get(`/workout-types?sportId=${activeSport.id}`);
-      return res.data.data || res.data || [];
+      return res.data?.data?.workoutTypes ?? [];
     },
     enabled: !!activeSport,
   });
@@ -28,7 +28,7 @@ export const LogWorkout: React.FC = () => {
     queryFn: async () => {
       if (!activeSport) return [];
       const res = await apiClient.get(`/workout-logs?sportId=${activeSport.id}`);
-      return res.data.data || res.data || [];
+      return res.data?.data?.logs ?? [];
     },
     enabled: !!activeSport,
   });

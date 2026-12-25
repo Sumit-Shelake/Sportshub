@@ -20,7 +20,7 @@ export const Analytics: React.FC = () => {
     queryFn: async () => {
       if (!activeSport) return [];
       const res = await apiClient.get(`/workout-types?sportId=${activeSport.id}`);
-      const list = res.data.data || res.data || [];
+      const list = res.data?.data?.workoutTypes ?? [];
       if (list.length > 0 && !selectedWorkoutTypeId) {
         setSelectedWorkoutTypeId(list[0].id);
       }
@@ -48,7 +48,7 @@ export const Analytics: React.FC = () => {
     queryFn: async () => {
       if (!activeSport) return [];
       const res = await apiClient.get(`/analytics/aim-progress?sportId=${activeSport.id}`);
-      return res.data.data || res.data || [];
+      return res.data?.data?.aims ?? [];
     },
     enabled: !!activeSport,
   });

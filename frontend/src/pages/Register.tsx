@@ -35,7 +35,7 @@ export const Register: React.FC = () => {
         throw new Error('Server did not return authentication token or user details.');
       }
 
-      login(token, user, sport ? [sport] : []);
+      login(token, user, sport ? [sport] : user?.sports || []);
       navigate('/', { replace: true });
     } catch (err: any) {
       console.error('Registration error:', err);

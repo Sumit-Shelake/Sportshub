@@ -3,6 +3,7 @@ import { X, Target, Calendar, TrendingUp, TrendingDown, AlertCircle } from 'luci
 import { useAuth } from '../../context/AuthContext';
 import { apiClient } from '../../api/client';
 import type { Aim, Direction } from '../../types';
+import { queryClient } from '../../App';
 
 interface AimModalProps {
   isOpen: boolean;
@@ -40,9 +41,9 @@ export const AimModal: React.FC<AimModalProps> = ({
     try {
       const payload = {
         sportId: activeSport.id,
-        title,
-        metricName,
-        unit,
+        title: title.trim(),
+        metricName: metricName.trim(),
+        unit: unit.trim(),
         direction,
         baselineValue: parseFloat(baselineValue),
         targetValue: parseFloat(targetValue),
@@ -55,6 +56,8 @@ export const AimModal: React.FC<AimModalProps> = ({
         await apiClient.post('/aims', payload);
       }
 
+      await queryClient.invalidateQueries({ queryKey: ['aims'] });
+      await queryClient.invalidateQueries({ queryKey: ['daily-readiness'] });
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -134,7 +137,6 @@ export const AimModal: React.FC<AimModalProps> = ({
             </div>
           </div>
 
-          {/* Goal Direction Selector */}
           <div>
             <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
               Target Direction
@@ -168,7 +170,6 @@ export const AimModal: React.FC<AimModalProps> = ({
             </div>
           </div>
 
-          {/* Baseline & Target Values */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">

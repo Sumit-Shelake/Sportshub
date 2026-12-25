@@ -62,11 +62,11 @@ export const WorkoutLogForm: React.FC<WorkoutLogFormProps> = ({
       };
 
       const res = await apiClient.post('/workout-logs', payload);
-      const logData = res.data.data || res.data;
+      const result = res.data?.data ?? {};
 
-      if (logData.isPersonalBest) {
+      if (result.isNewPB) {
         setPbAlert(
-          `🔥 NEW PERSONAL BEST! Logged ${logData.primaryValue} ${selectedWorkoutType?.primaryMetricUnit}. Your record has been locked!`
+          `🔥 NEW PERSONAL BEST! Logged ${result.log?.primaryValue ?? payload.primaryValue} ${selectedWorkoutType?.primaryMetricUnit}. Your record has been locked!`
         );
       }
 

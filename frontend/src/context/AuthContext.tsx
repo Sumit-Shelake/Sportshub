@@ -44,7 +44,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await apiClient.get('/auth/me');
       const payload = res.data.data || res.data;
       const userData = payload.user || payload;
-      const sportsData: AthleteSport[] = payload.sports || [];
+      const sportsData: AthleteSport[] = payload.sports || userData?.sports || [];
 
       if (userData && userData.id) {
         setUser(userData);

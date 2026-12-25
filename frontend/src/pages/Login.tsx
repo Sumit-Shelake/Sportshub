@@ -24,7 +24,7 @@ export const Login: React.FC = () => {
       const payload = res.data.data || res.data;
       const token = payload.token;
       const user = payload.user;
-      const sports = payload.sports || [];
+      const sports = payload.sports || user?.sports || [];
 
       if (!token || !user) {
         throw new Error('Server did not return authentication token or user details.');

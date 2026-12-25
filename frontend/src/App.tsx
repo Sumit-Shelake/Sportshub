@@ -10,11 +10,12 @@ import { LogWorkout } from './pages/LogWorkout';
 import { Analytics } from './pages/Analytics';
 import { Profile } from './pages/Profile';
 
-const queryClient = new QueryClient({
+export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
       retry: 1,
+      staleTime: 1000 * 60, // 1 minute
     },
   },
 });

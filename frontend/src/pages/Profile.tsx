@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { User, Award, Trophy, Ruler, Weight, Calendar, Edit3, Plus, ShieldCheck, Dumbbell } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
-import type { Achievement, DigitalResumeData } from '../types';
+import type { Achievement, DigitalResumeData, VerifiedPb } from '../types';
 import { ProfileEditModal } from '../components/profile/ProfileEditModal';
 import { AchievementModal } from '../components/profile/AchievementModal';
 import { AchievementCard } from '../components/profile/AchievementCard';
@@ -23,6 +23,47 @@ export const Profile: React.FC = () => {
       return res.data.data || res.data || null;
     },
   });
+
+  // Achievements (full objects with ids, used by AchievementCard)
+  const { data: achievements = [], refetch: refetchAchievements } = useQuery<Achievement[]>({
+    queryKey: ['achievements', activeSport?.id],
+    queryFn: async () => {
+      const q = activeSport ? `?sportId=${activeSport.id}` : '';
+      const res = await apiClient.get(`/achievements${q}`);
+      return res.data?.data?.achievements ?? [];
+    },
+  });
+
+  // Personal bests: backend returns every PB log, keep the latest one per workout type
+  const { data: personalBests = [] } = useQuery<VerifiedPb[]>({
+    queryKey: ['personal-bests', activeSport?.id],
+    queryFn: async () => {
+      const q = activeSport ? `?sportId=${activeSport.id}` : '';
+      const res = await apiClient.get(`/workout-logs/personal-bests${q}`);
+      const rows: any[] = res.data?.data?.personalBests ?? [];
+      const seen = new Set<string>();
+      const result: VerifiedPb[] = [];
+      for (const r of rows) {
+        if (seen.has(r.workoutTypeId)) continue;
+        seen.add(r.workoutTypeId);
+        result.push({
+          workoutTypeId: r.workoutTypeId,
+          workoutName: r.workoutType?.name ?? 'Workout',
+          primaryMetricName: r.workoutType?.primaryMetricName ?? '',
+          primaryMetricUnit: r.workoutType?.primaryMetricUnit ?? '',
+          direction: r.workoutType?.direction,
+          bestValue: r.primaryValue,
+          performedAt: r.performedAt,
+        });
+      }
+      return result;
+    },
+  });
+
+  const refetchAll = () => {
+    refetchResume();
+    refetchAchievements();
+  };
 
   // Calculate BMI if height and weight present
   let bmi: string | null = null;
@@ -94,7 +135,7 @@ export const Profile: React.FC = () => {
           <div className="p-3 bg-dark-800/40 rounded-xl">
             <span className="text-slate-400 block mb-0.5">28-Day Adherence</span>
             <span className="font-extrabold text-white text-sm">
-              {resumeData?.trainingConsistency.activeDays28d || 0} / 28 Days
+              {resumeData?.consistency?.activeDaysLast28 ?? 0} / 28 Days
             </span>
           </div>
         </div>
@@ -112,13 +153,13 @@ export const Profile: React.FC = () => {
           </div>
         </div>
 
-        {!resumeData?.verifiedPersonalBests || resumeData.verifiedPersonalBests.length === 0 ? (
+        {personalBests.length === 0 ? (
           <div className="p-6 bg-dark-900 border border-dashed border-dark-800 rounded-3xl text-center text-slate-500 text-xs">
             No Personal Bests logged yet. Record workouts to lock verified records!
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {resumeData.verifiedPersonalBests.map((pb) => (
+            {personalBests.map((pb) => (
               <div
                 key={pb.workoutTypeId}
                 className="p-5 bg-dark-900 border border-dark-800 rounded-2xl space-y-2 hover:border-dark-700 transition-all"
@@ -162,7 +203,7 @@ export const Profile: React.FC = () => {
           </button>
         </div>
 
-        {!resumeData?.achievements || resumeData.achievements.length === 0 ? (
+        {achievements.length === 0 ? (
           <div className="p-8 bg-dark-900 border border-dashed border-dark-800 rounded-3xl text-center space-y-3">
             <Award className="w-8 h-8 text-slate-600 mx-auto" />
             <p className="text-xs text-slate-400">No competition achievements uploaded yet.</p>
@@ -175,11 +216,11 @@ export const Profile: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3">
-            {resumeData.achievements.map((ach) => (
+            {achievements.map((ach) => (
               <AchievementCard
                 key={ach.id}
                 achievement={ach}
-                onRefresh={refetchResume}
+                onRefresh={refetchAll}
               />
             ))}
           </div>
@@ -196,14 +237,14 @@ export const Profile: React.FC = () => {
         user={user}
         onSuccess={() => {
           refreshProfile();
-          refetchResume();
+          refetchAll();
         }}
       />
 
       <AchievementModal
         isOpen={isAchievementModalOpen}
         onClose={() => setIsAchievementModalOpen(false)}
-        onSuccess={refetchResume}
+        onSuccess={refetchAll}
       />
     </div>
   );

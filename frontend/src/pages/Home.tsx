@@ -59,7 +59,7 @@ export const Home: React.FC = () => {
     queryFn: async () => {
       if (!activeSport) return [];
       const res = await apiClient.get(`/aims?sportId=${activeSport.id}`);
-      return res.data.data || res.data || [];
+      return res.data?.data?.aims ?? [];
     },
     enabled: !!activeSport,
   });
@@ -70,7 +70,7 @@ export const Home: React.FC = () => {
     queryFn: async () => {
       if (!activeSport) return [];
       const res = await apiClient.get(`/workout-types?sportId=${activeSport.id}`);
-      return res.data.data || res.data || [];
+      return res.data?.data?.workoutTypes ?? [];
     },
     enabled: !!activeSport,
   });

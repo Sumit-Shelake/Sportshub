@@ -1,360 +1,126 @@
-import { Response } from 'express';
-import { Prisma } from '@prisma/client';
-import { prisma } from '../config/db';
-import { AuthenticatedRequest } from '../middlewares/auth.middleware';
-import { createWorkoutLogSchema, updateWorkoutLogSchema } from '../schemas/workout-log.schema';
-import { recalculatePBForWorkoutType } from '../services/pb.service';
+import { Request, Response } from 'express';
+import { prisma } from '../config/prisma';
 
-// 1. CREATE DAILY WORKOUT LOG (10-Second Logger)
-export const createWorkoutLog = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+export const createWorkoutLog = async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.userId;
-    if (!userId) {
-      res.status(401).json({ status: 'error', message: 'Unauthorized' });
-      return;
-    }
+    const userId = (req as any).user?.userId || (req as any).user?.id;
+    let {
+      workoutTypeId,
+      athleteSportId,
+      sportId,
+      loggedDate,
+      durationMinutes,
+      sessionRpe,
+      primaryMetricValue,
+      primaryValue,
+      customValues,
+      notes,
+    } = req.body;
 
-    const parsed = createWorkoutLogSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        status: 'error',
-        message: 'Validation failed',
-        errors: parsed.error.flatten().fieldErrors,
-      });
-      return;
-    }
+    const finalMetricValue = Number(primaryMetricValue ?? primaryValue ?? 0);
+    const finalDuration = Number(durationMinutes);
+    const finalRpe = Number(sessionRpe);
+    const trainingLoad = Math.round(finalDuration * finalRpe); // Foster's Session-RPE
 
-    const { workoutTypeId, performedAt, primaryValue, customValues, durationMinutes, rpe, notes } = parsed.data;
-
-    // Verify workout type belongs to user
-    const workoutType = await prisma.workoutType.findFirst({
-      where: { id: String(workoutTypeId), userId: String(userId) },
+    // 1. Get Workout Type info
+    const workoutType = await prisma.workoutType.findUnique({
+      where: { id: workoutTypeId },
+      include: { athleteSport: true, linkedAim: true },
     });
 
     if (!workoutType) {
-      res.status(404).json({ status: 'error', message: 'Workout type not found' });
-      return;
+      return res.status(404).json({ status: 'error', message: 'Workout template not found' });
     }
 
-    // Auto-calculate Training Load (Foster's Session-RPE Method)
-    const trainingLoad = durationMinutes * rpe;
+    const finalSportId = athleteSportId || sportId || workoutType.athleteSportId;
 
-    // Check if this is a new PB BEFORE saving
-    const existingBest = await prisma.workoutLog.findFirst({
-      where: { workoutTypeId: String(workoutTypeId) },
-      orderBy: {
-        primaryValue: workoutType.direction === 'HIGHER_IS_BETTER' ? 'desc' : 'asc',
-      },
-      select: { primaryValue: true },
+    // 2. Check for Personal Best (PB)
+    const previousLogs = await prisma.workoutLog.findMany({
+      where: { workoutTypeId },
+      orderBy: { primaryMetricValue: 'desc' },
     });
 
-    const isNewPB = existingBest
-      ? workoutType.direction === 'HIGHER_IS_BETTER'
-        ? primaryValue > existingBest.primaryValue
-        : primaryValue < existingBest.primaryValue
-      : true; // First log is always a PB
+    let isNewPB = false;
+    if (previousLogs.length === 0) {
+      isNewPB = true;
+    } else {
+      const topPrevious = Number(previousLogs[0].primaryMetricValue);
+      // Higher is better by default unless specified
+      if (finalMetricValue > topPrevious) {
+        isNewPB = true;
+      }
+    }
 
-    // Create the log
+    // 3. Create Log
     const log = await prisma.workoutLog.create({
       data: {
-        userId: String(userId),
-        sportId: workoutType.sportId,
-        workoutTypeId: String(workoutTypeId),
-        performedAt: performedAt ? new Date(performedAt) : new Date(),
-        primaryValue,
-        customValues: customValues as unknown as Prisma.InputJsonValue,
-        durationMinutes,
-        rpe,
+        workoutTypeId,
+        athleteSportId: finalSportId,
+        loggedDate: loggedDate ? new Date(loggedDate) : new Date(),
+        durationMinutes: finalDuration,
+        sessionRpe: finalRpe,
         trainingLoad,
+        primaryMetricValue: finalMetricValue,
+        customValues: customValues || {},
         isPersonalBest: isNewPB,
-        notes: notes?.trim() || null,
+        notes: notes || null,
+      },
+      include: {
+        workoutType: true,
       },
     });
 
-    // If new PB, reset old PB flags and update Aim
-    if (isNewPB) {
-      await recalculatePBForWorkoutType(String(workoutTypeId), String(userId));
+    // 4. Update Linked Aim currentValue if linked
+    if (workoutType.linkedAimId) {
+      await prisma.aim.update({
+        where: { id: workoutType.linkedAimId },
+        data: { currentValue: finalMetricValue },
+      });
     }
 
-    res.status(201).json({
+    return res.status(201).json({
       status: 'success',
-      message: isNewPB ? '🏆 New Personal Best! Workout logged successfully.' : 'Workout logged successfully.',
       data: {
         log,
         isNewPB,
-        trainingLoad,
+        isPersonalBest: isNewPB,
       },
     });
-  } catch (error) {
-    console.error('❌ CreateWorkoutLog Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to log workout' });
+  } catch (error: any) {
+    console.error('Create Workout Log Error:', error);
+    return res.status(500).json({ status: 'error', message: error.message || 'Failed to log workout' });
   }
 };
 
-// 2. GET WORKOUT LOGS (With Filters)
-export const getWorkoutLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+export const getWorkoutLogs = async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.userId;
-    const { workoutTypeId, sportId, fromDate, toDate, limit, page } = req.query;
+    const userId = (req as any).user?.userId || (req as any).user?.id;
+    const { athleteSportId, sportId } = req.query;
+    const targetSportId = (athleteSportId || sportId) as string;
 
-    if (!userId) {
-      res.status(401).json({ status: 'error', message: 'Unauthorized' });
-      return;
-    }
-
-    const take = Math.min(Number(limit) || 20, 100);
-    const skip = ((Number(page) || 1) - 1) * take;
-
-    const whereClause: Prisma.WorkoutLogWhereInput = {
-      userId: String(userId),
-      ...(workoutTypeId ? { workoutTypeId: String(workoutTypeId) } : {}),
-      ...(sportId ? { sportId: String(sportId) } : {}),
-      ...(fromDate || toDate
-        ? {
-            performedAt: {
-              ...(fromDate ? { gte: new Date(String(fromDate)) } : {}),
-              ...(toDate ? { lte: new Date(String(toDate)) } : {}),
-            },
-          }
-        : {}),
+    const whereClause: any = {
+      athleteSport: {
+        athleteProfile: { userId },
+      },
     };
 
-    const [logs, total] = await Promise.all([
-      prisma.workoutLog.findMany({
-        where: whereClause,
-        orderBy: { performedAt: 'desc' },
-        take,
-        skip,
-        include: {
-          workoutType: {
-            select: {
-              id: true,
-              name: true,
-              primaryMetricName: true,
-              primaryMetricUnit: true,
-              direction: true,
-            },
-          },
-          sport: {
-            select: { id: true, name: true },
-          },
-        },
-      }),
-      prisma.workoutLog.count({ where: whereClause }),
-    ]);
+    if (targetSportId) {
+      whereClause.athleteSportId = targetSportId;
+    }
 
-    res.status(200).json({
+    const logs = await prisma.workoutLog.findMany({
+      where: whereClause,
+      include: { workoutType: true },
+      orderBy: { loggedDate: 'desc' },
+      take: 50,
+    });
+
+    return res.status(200).json({
       status: 'success',
-      data: {
-        logs,
-        pagination: {
-          total,
-          page: Number(page) || 1,
-          limit: take,
-          totalPages: Math.ceil(total / take),
-        },
-      },
+      data: { logs },
     });
-  } catch (error) {
-    console.error('❌ GetWorkoutLogs Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to fetch workout logs' });
-  }
-};
-
-// 3. GET SINGLE WORKOUT LOG
-export const getWorkoutLogById = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const userId = req.user?.userId;
-    const logId = req.params.id as string;
-
-    if (!userId || !logId) {
-      res.status(400).json({ status: 'error', message: 'Log ID is required' });
-      return;
-    }
-
-    const log = await prisma.workoutLog.findFirst({
-      where: { id: String(logId), userId: String(userId) },
-      include: {
-        workoutType: true,
-        sport: { select: { id: true, name: true } },
-      },
-    });
-
-    if (!log) {
-      res.status(404).json({ status: 'error', message: 'Workout log not found' });
-      return;
-    }
-
-    res.status(200).json({
-      status: 'success',
-      data: { log },
-    });
-  } catch (error) {
-    console.error('❌ GetWorkoutLogById Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to fetch workout log' });
-  }
-};
-
-// 4. UPDATE WORKOUT LOG (With Reactive PB Recalculation)
-export const updateWorkoutLog = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const userId = req.user?.userId;
-    const logId = req.params.id as string;
-
-    if (!userId || !logId) {
-      res.status(400).json({ status: 'error', message: 'Log ID is required' });
-      return;
-    }
-
-    const parsed = updateWorkoutLogSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        status: 'error',
-        message: 'Validation failed',
-        errors: parsed.error.flatten().fieldErrors,
-      });
-      return;
-    }
-
-    const existingLog = await prisma.workoutLog.findFirst({
-      where: { id: String(logId), userId: String(userId) },
-    });
-
-    if (!existingLog) {
-      res.status(404).json({ status: 'error', message: 'Workout log not found' });
-      return;
-    }
-
-    const { performedAt, customValues, durationMinutes, rpe, ...rest } = parsed.data;
-
-    // Recalculate training load if duration or rpe changed
-    const finalDuration = durationMinutes ?? existingLog.durationMinutes;
-    const finalRpe = rpe ?? existingLog.rpe;
-    const newTrainingLoad = finalDuration * finalRpe;
-
-    const updated = await prisma.workoutLog.update({
-      where: { id: String(logId) },
-      data: {
-        ...rest,
-        ...(performedAt ? { performedAt: new Date(performedAt) } : {}),
-        ...(customValues !== undefined
-          ? { customValues: customValues as unknown as Prisma.InputJsonValue }
-          : {}),
-        ...(durationMinutes !== undefined ? { durationMinutes } : {}),
-        ...(rpe !== undefined ? { rpe } : {}),
-        trainingLoad: newTrainingLoad,
-      },
-    });
-
-    // Reactive PB Recalculation after edit
-    const pbResult = await recalculatePBForWorkoutType(existingLog.workoutTypeId, String(userId));
-
-    res.status(200).json({
-      status: 'success',
-      message: 'Workout log updated successfully',
-      data: {
-        log: updated,
-        pbRecalculated: true,
-        currentPB: pbResult.newPB,
-      },
-    });
-  } catch (error) {
-    console.error('❌ UpdateWorkoutLog Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to update workout log' });
-  }
-};
-
-// 5. DELETE WORKOUT LOG (With Reactive PB Recalculation!)
-export const deleteWorkoutLog = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const userId = req.user?.userId;
-    const logId = req.params.id as string;
-
-    if (!userId || !logId) {
-      res.status(400).json({ status: 'error', message: 'Log ID is required' });
-      return;
-    }
-
-    const existingLog = await prisma.workoutLog.findFirst({
-      where: { id: String(logId), userId: String(userId) },
-    });
-
-    if (!existingLog) {
-      res.status(404).json({ status: 'error', message: 'Workout log not found' });
-      return;
-    }
-
-    const wasPB = existingLog.isPersonalBest;
-    const workoutTypeId = existingLog.workoutTypeId;
-
-    // Delete the log
-    await prisma.workoutLog.delete({
-      where: { id: String(logId) },
-    });
-
-    // If deleted log was a PB, recalculate new PB from remaining logs
-    let pbResult = { newPB: null as number | null, isImproved: false };
-    if (wasPB) {
-      pbResult = await recalculatePBForWorkoutType(workoutTypeId, String(userId));
-    }
-
-    res.status(200).json({
-      status: 'success',
-      message: wasPB
-        ? 'PB log deleted. New PB recalculated from remaining logs.'
-        : 'Workout log deleted successfully.',
-      data: {
-        deletedLogId: logId,
-        wasPB,
-        newPB: pbResult.newPB,
-      },
-    });
-  } catch (error) {
-    console.error('❌ DeleteWorkoutLog Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to delete workout log' });
-  }
-};
-
-// 6. GET ALL PERSONAL BESTS (For Resume & Home Screen)
-export const getPersonalBests = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const userId = req.user?.userId;
-    const { sportId } = req.query;
-
-    if (!userId) {
-      res.status(401).json({ status: 'error', message: 'Unauthorized' });
-      return;
-    }
-
-    const pbs = await prisma.workoutLog.findMany({
-      where: {
-        userId: String(userId),
-        isPersonalBest: true,
-        ...(sportId ? { sportId: String(sportId) } : {}),
-      },
-      orderBy: { performedAt: 'desc' },
-      include: {
-        workoutType: {
-          select: {
-            id: true,
-            name: true,
-            primaryMetricName: true,
-            primaryMetricUnit: true,
-            direction: true,
-          },
-        },
-        sport: {
-          select: { id: true, name: true },
-        },
-      },
-    });
-
-    res.status(200).json({
-      status: 'success',
-      data: { personalBests: pbs },
-    });
-  } catch (error) {
-    console.error('❌ GetPersonalBests Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to fetch personal bests' });
+  } catch (error: any) {
+    console.error('Get Workout Logs Error:', error);
+    return res.status(500).json({ status: 'error', message: error.message || 'Failed to get logs' });
   }
 };

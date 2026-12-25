@@ -210,7 +210,13 @@ export interface DigitalResumeData {
   verifiedPersonalBests: VerifiedPb[];
   achievements: Achievement[];
   aims: Aim[];
-  trainingConsistency: {
+  consistency?: {
+    weeklyFrequency: number;
+    currentStreak: number;
+    longestStreak: number;
+    activeDaysLast28: number;
+  } | null;
+  trainingConsistency?: {
     activeDays28d: number;
     totalLoad28d: number;
     weeklyFrequency: number;
