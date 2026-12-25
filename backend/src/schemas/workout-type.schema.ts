@@ -3,7 +3,7 @@ import { z } from 'zod';
 // Schema for each custom field inside the JSONB array
 const customFieldSchema = z.object({
   name: z.string().min(1, 'Field name is required').max(30),
-  unit: z.string().min(1, 'Field unit is required').max(20),
+  unit: z.string().max(20).optional().default(''),
 });
 
 export const createWorkoutTypeSchema = z.object({

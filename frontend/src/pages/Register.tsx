@@ -23,7 +23,13 @@ export const Register: React.FC = () => {
     setIsLoading(true);
 
     try {
-      const res = await apiClient.post('/auth/register', formData);
+      const res = await apiClient.post('/auth/register', {
+        name: formData.name,
+        email: formData.email,
+        password: formData.password,
+        initialSportName: formData.sportName,
+        initialSportCategory: formData.sportCategory,
+      });
       console.log('Register API Response:', res.data);
 
       const payload = res.data.data || res.data;

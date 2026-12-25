@@ -1,152 +1,259 @@
-// backend/src/controllers/aim.controller.ts
-import { Request, Response } from 'express';
-import { prisma } from '../config/prisma';
+import { Response } from 'express';
+import { prisma } from '../config/db';
+import { AuthenticatedRequest } from '../middlewares/auth.middleware';
+import { createAimSchema, updateAimSchema } from '../schemas/aim.schema';
 
+// Helper: Calculate accurate sports science % progress
 export const calculateAimProgress = (
   baseline: number,
-  current: number,
+  currentBest: number | null,
   target: number,
-  polarity: 'HIGHER_IS_BETTER' | 'LOWER_IS_BETTER' = 'HIGHER_IS_BETTER'
+  direction: 'HIGHER_IS_BETTER' | 'LOWER_IS_BETTER'
 ): number => {
-  if (polarity === 'HIGHER_IS_BETTER') {
-    const totalDiff = target - baseline;
-    if (totalDiff <= 0) return current >= target ? 100 : 0;
-    const gained = current - baseline;
-    return Math.min(100, Math.max(0, Math.round((gained / totalDiff) * 100)));
+  if (currentBest === null) return 0;
+
+  let progress = 0;
+  if (direction === 'HIGHER_IS_BETTER') {
+    if (target <= baseline) return 100;
+    progress = ((currentBest - baseline) / (target - baseline)) * 100;
   } else {
-    // LOWER_IS_BETTER (e.g. running sprint time)
-    const totalDiff = baseline - target;
-    if (totalDiff <= 0) return current <= target ? 100 : 0;
-    const dropped = baseline - current;
-    return Math.min(100, Math.max(0, Math.round((dropped / totalDiff) * 100)));
+    // LOWER_IS_BETTER (e.g., 5K run time: baseline 26 mins, target 23 mins, current 24.5 mins)
+    if (baseline <= target) return 100;
+    progress = ((baseline - currentBest) / (baseline - target)) * 100;
   }
+
+  // Clamp progress between 0% and 100% (rounded to 1 decimal)
+  const clamped = Math.max(0, Math.min(100, progress));
+  return Math.round(clamped * 10) / 10;
 };
 
-export const createAim = async (req: Request, res: Response) => {
+// 1. CREATE NEW AIM
+export const createAim = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const authReq = req as any;
-    const userId = authReq.user?.userId || authReq.user?.id;
-    const { athleteSportId, sportId, title, targetMetricName, targetMetricUnit, targetValue, currentValue, baselineValue, metricPolarity, targetDate } = req.body;
+    const userId = req.user?.userId;
+    if (!userId) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized' });
+      return;
+    }
 
-    let finalSportId = athleteSportId || sportId;
-    if (!finalSportId) {
-      const primarySport = await prisma.athleteSport.findFirst({
-        where: { athleteProfile: { userId } },
-        orderBy: { isPrimary: 'desc' },
+    const parsed = createAimSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        status: 'error',
+        message: 'Validation failed',
+        errors: parsed.error.flatten().fieldErrors,
       });
-      if (!primarySport) {
-        return res.status(400).json({ status: 'error', message: 'No sport found for athlete.' });
-      }
-      finalSportId = primarySport.id;
+      return;
+    }
+
+    const { sportId, title, metricName, unit, direction, baselineValue, targetValue, deadline } = parsed.data;
+
+    // Verify sport belongs to this user
+    const sport = await prisma.athleteSport.findFirst({
+      where: { id: String(sportId), userId: String(userId) },
+    });
+
+    if (!sport) {
+      res.status(404).json({ status: 'error', message: 'Sport not found in your profile' });
+      return;
     }
 
     const aim = await prisma.aim.create({
       data: {
-        athleteSportId: finalSportId,
-        title: String(title).trim(),
-        targetMetricName: String(targetMetricName).trim(),
-        targetMetricUnit: String(targetMetricUnit).trim(),
-        targetValue: Number(targetValue),
-        currentValue: Number(currentValue) || 0,
-        baselineValue: Number(baselineValue) || 0,
-        metricPolarity: (metricPolarity as any) || 'HIGHER_IS_BETTER',
-        targetDate: targetDate ? new Date(targetDate) : null,
+        userId: String(userId),
+        sportId: String(sportId),
+        title: title.trim(),
+        metricName: metricName.trim(),
+        unit: unit.trim(),
+        direction,
+        baselineValue,
+        targetValue,
+        currentBestValue: baselineValue, // Initially set to starting baseline
+        deadline: new Date(deadline),
+        status: 'ACTIVE',
       },
     });
 
-    return res.status(201).json({
+    res.status(201).json({
       status: 'success',
-      data: { aim },
+      message: 'Aim created successfully',
+      data: {
+        aim: {
+          ...aim,
+          progressPercentage: 0,
+        },
+      },
     });
-  } catch (error: any) {
-    console.error('Create Aim Error:', error);
-    return res.status(500).json({ status: 'error', message: error.message || 'Failed to create aim' });
+  } catch (error) {
+    console.error('❌ CreateAim Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to create aim' });
   }
 };
 
-export const getAims = async (req: Request, res: Response) => {
+// 2. GET AIMS (For active sport or specific sport)
+export const getAims = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const authReq = req as any;
-    const userId = authReq.user?.userId || authReq.user?.id;
-    const { athleteSportId, sportId } = req.query;
-    const targetSportId = (athleteSportId || sportId) as string;
+    const userId = req.user?.userId;
+    const { sportId } = req.query;
 
-    const whereClause: any = {
-      athleteSport: {
-        athleteProfile: { userId },
-      },
-    };
+    if (!userId) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized' });
+      return;
+    }
 
-    if (targetSportId) {
-      whereClause.athleteSportId = targetSportId;
+    let targetSportId = sportId as string | undefined;
+
+    // If sportId is not passed in query, find athlete's currently active sport
+    if (!targetSportId) {
+      const activeSport = await prisma.athleteSport.findFirst({
+        where: { userId: String(userId), isActive: true },
+      });
+      targetSportId = activeSport?.id;
+    }
+
+    if (!targetSportId) {
+      res.status(200).json({ status: 'success', data: { aims: [] } });
+      return;
     }
 
     const aims = await prisma.aim.findMany({
-      where: whereClause,
+      where: {
+        userId: String(userId),
+        sportId: String(targetSportId),
+      },
       orderBy: { createdAt: 'desc' },
+      include: {
+        sport: {
+          select: { name: true },
+        },
+      },
     });
 
-    const enrichedAims = aims.map((aim) => ({
-      ...aim,
-      progressPercentage: calculateAimProgress(
-        Number(aim.baselineValue),
-        Number(aim.currentValue),
-        Number(aim.targetValue),
-        aim.metricPolarity as any
-      ),
-    }));
+    const now = new Date();
 
-    return res.status(200).json({
+    const formattedAims = aims.map((aim) => {
+      const progressPercentage = calculateAimProgress(
+        aim.baselineValue,
+        aim.currentBestValue,
+        aim.targetValue,
+        aim.direction
+      );
+
+      const deadlineDate = new Date(aim.deadline);
+      const diffTime = deadlineDate.getTime() - now.getTime();
+      const daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+      return {
+        ...aim,
+        progressPercentage,
+        daysRemaining: daysRemaining >= 0 ? daysRemaining : 0,
+        isOverdue: daysRemaining < 0 && aim.status === 'ACTIVE',
+      };
+    });
+
+    res.status(200).json({
       status: 'success',
-      data: { aims: enrichedAims },
+      data: { aims: formattedAims },
     });
-  } catch (error: any) {
-    console.error('Get Aims Error:', error);
-    return res.status(500).json({ status: 'error', message: error.message || 'Failed to get aims' });
+  } catch (error) {
+    console.error('❌ GetAims Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to fetch aims' });
   }
 };
 
-export const updateAim = async (req: Request, res: Response) => {
+// 3. UPDATE AIM
+export const updateAim = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
-    const { title, targetMetricName, targetMetricUnit, targetValue, currentValue, baselineValue, metricPolarity, targetDate, isCompleted } = req.body;
+    const userId = req.user?.userId;
+    const aimId = req.params.aimId as string;
 
-    const dataToUpdate: any = {};
-    if (title !== undefined) dataToUpdate.title = String(title).trim();
-    if (targetMetricName !== undefined) dataToUpdate.targetMetricName = String(targetMetricName).trim();
-    if (targetMetricUnit !== undefined) dataToUpdate.targetMetricUnit = String(targetMetricUnit).trim();
-    if (targetValue !== undefined) dataToUpdate.targetValue = Number(targetValue);
-    if (currentValue !== undefined) dataToUpdate.currentValue = Number(currentValue);
-    if (baselineValue !== undefined) dataToUpdate.baselineValue = Number(baselineValue);
-    if (metricPolarity !== undefined) dataToUpdate.metricPolarity = metricPolarity;
-    if (targetDate !== undefined) dataToUpdate.targetDate = targetDate ? new Date(targetDate) : null;
-    if (isCompleted !== undefined) dataToUpdate.isCompleted = Boolean(isCompleted);
+    if (!userId || !aimId) {
+      res.status(400).json({ status: 'error', message: 'Aim ID is required' });
+      return;
+    }
 
-    const updated = await prisma.aim.update({
-      where: { id },
-      data: dataToUpdate,
+    const parsed = updateAimSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        status: 'error',
+        message: 'Validation failed',
+        errors: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const existingAim = await prisma.aim.findFirst({
+      where: { id: String(aimId), userId: String(userId) },
     });
 
-    return res.status(200).json({
+    if (!existingAim) {
+      res.status(404).json({ status: 'error', message: 'Aim not found' });
+      return;
+    }
+
+    const { deadline, ...rest } = parsed.data;
+
+    const updatedAim = await prisma.aim.update({
+      where: { id: String(aimId) },
+      data: {
+        ...rest,
+        ...(deadline ? { deadline: new Date(deadline) } : {}),
+      },
+    });
+
+    const progressPercentage = calculateAimProgress(
+      updatedAim.baselineValue,
+      updatedAim.currentBestValue,
+      updatedAim.targetValue,
+      updatedAim.direction
+    );
+
+    res.status(200).json({
       status: 'success',
-      data: { aim: updated },
+      message: 'Aim updated successfully',
+      data: {
+        aim: {
+          ...updatedAim,
+          progressPercentage,
+        },
+      },
     });
-  } catch (error: any) {
-    console.error('Update Aim Error:', error);
-    return res.status(500).json({ status: 'error', message: error.message || 'Failed to update aim' });
+  } catch (error) {
+    console.error('❌ UpdateAim Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to update aim' });
   }
 };
 
-export const deleteAim = async (req: Request, res: Response) => {
+// 4. DELETE AIM
+export const deleteAim = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
-    await prisma.aim.delete({ where: { id } });
-    return res.status(200).json({
+    const userId = req.user?.userId;
+    const aimId = req.params.aimId as string;
+
+    if (!userId || !aimId) {
+      res.status(400).json({ status: 'error', message: 'Aim ID is required' });
+      return;
+    }
+
+    const aim = await prisma.aim.findFirst({
+      where: { id: String(aimId), userId: String(userId) },
+    });
+
+    if (!aim) {
+      res.status(404).json({ status: 'error', message: 'Aim not found' });
+      return;
+    }
+
+    await prisma.aim.delete({
+      where: { id: String(aimId) },
+    });
+
+    res.status(200).json({
       status: 'success',
       message: 'Aim deleted successfully',
     });
-  } catch (error: any) {
-    console.error('Delete Aim Error:', error);
-    return res.status(500).json({ status: 'error', message: error.message || 'Failed to delete aim' });
+  } catch (error) {
+    console.error('❌ DeleteAim Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to delete aim' });
   }
 };

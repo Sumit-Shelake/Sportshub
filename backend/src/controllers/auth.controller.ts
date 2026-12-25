@@ -1,209 +1,209 @@
-// backend/src/controllers/auth.controller.ts
 import { Request, Response } from 'express';
-import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
-import { prisma } from '../config/prisma';
+import bcrypt from 'bcryptjs';
+import { prisma } from '../config/db';
+import { signToken } from '../utils/jwt';
+import { registerSchema, loginSchema } from '../schemas/auth.schema';
+import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'sportshub_secret_2025';
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
-
-export const register = async (req: Request, res: Response) => {
+// 1. REGISTER ATHLETE
+export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, password, fullName, sportName, position, skillLevel } = req.body;
+    const parsed = registerSchema.safeParse(req.body);
 
-    const existingUser = await prisma.user.findUnique({ where: { email } });
-    if (existingUser) {
-      return res.status(409).json({ status: 'error', message: 'Email already registered' });
+    if (!parsed.success) {
+      res.status(400).json({
+        status: 'error',
+        message: 'Validation failed',
+        errors: parsed.error.flatten().fieldErrors,
+      });
+      return;
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const { name, email, password, initialSportName, initialSportCategory } = parsed.data;
 
-    // 1. Create User & AthleteProfile
+    // Check if email already exists
+    const existingUser = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (existingUser) {
+      res.status(409).json({
+        status: 'error',
+        message: 'An athlete account with this email already exists.',
+      });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    // Create user (and optional first sport) in an atomic transaction
     const user = await prisma.user.create({
       data: {
+        name,
         email,
         passwordHash,
-        fullName,
-        athleteProfile: {
-          create: {},
-        },
+        isPrivate: true,
+        ...(initialSportName
+          ? {
+              sports: {
+                create: {
+                  name: initialSportName.trim(),
+                  category: initialSportCategory?.trim() || 'General',
+                  isActive: true,
+                },
+              },
+            }
+          : {}),
       },
       include: {
-        athleteProfile: true,
+        sports: true,
       },
     });
 
-    // 2. Create Initial Sport
-    const chosenSportName = sportName?.trim() || 'General Athletics';
-    const sport = await prisma.athleteSport.create({
-      data: {
-        athleteProfileId: user.athleteProfile!.id,
-        sportName: chosenSportName,
-        position: position || null,
-        skillLevel: skillLevel || 'INTERMEDIATE',
-        isPrimary: true,
-      },
-    });
+    const token = signToken({ userId: user.id, email: user.email });
 
-    const token = jwt.sign({ userId: user.id, email: user.email }, JWT_SECRET, {
-      expiresIn: JWT_EXPIRES_IN as any,
-    });
-
-    return res.status(201).json({
+    res.status(201).json({
       status: 'success',
+      message: 'Athlete registered successfully',
       data: {
         token,
         user: {
           id: user.id,
+          name: user.name,
           email: user.email,
-          fullName: user.fullName,
-          sports: [sport],
+          isPrivate: user.isPrivate,
+          sports: user.sports,
         },
-        sports: [sport],
-        sport,
       },
     });
-  } catch (error: any) {
-    console.error('Register Error:', error);
-    return res.status(500).json({ status: 'error', message: error.message || 'Registration failed' });
+  } catch (error) {
+    console.error('❌ Register Error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Internal server error during registration',
+    });
   }
 };
 
-export const login = async (req: Request, res: Response) => {
+// 2. LOGIN ATHLETE
+export const login = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, password } = req.body;
+    const parsed = loginSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      res.status(400).json({
+        status: 'error',
+        message: 'Validation failed',
+        errors: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const { email, password } = parsed.data;
 
     const user = await prisma.user.findUnique({
       where: { email },
       include: {
-        athleteProfile: {
-          include: {
-            athleteSports: true,
-          },
+        sports: {
+          orderBy: { createdAt: 'asc' },
         },
       },
     });
 
     if (!user) {
-      return res.status(401).json({ status: 'error', message: 'Invalid email or password' });
-    }
-
-    const isValid = await bcrypt.compare(password, user.passwordHash);
-    if (!isValid) {
-      return res.status(401).json({ status: 'error', message: 'Invalid email or password' });
-    }
-
-    // Auto-create AthleteProfile and default sport if missing
-    let profile = user.athleteProfile;
-    if (!profile) {
-      profile = await prisma.athleteProfile.create({
-        data: { userId: user.id },
-        include: { athleteSports: true },
+      res.status(401).json({
+        status: 'error',
+        message: 'Invalid email or password',
       });
+      return;
     }
 
-    let sports = profile.athleteSports || [];
-    if (sports.length === 0) {
-      const defaultSport = await prisma.athleteSport.create({
-        data: {
-          athleteProfileId: profile.id,
-          sportName: 'General Athletics',
-          skillLevel: 'INTERMEDIATE',
-          isPrimary: true,
-        },
+    const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+
+    if (!isPasswordValid) {
+      res.status(401).json({
+        status: 'error',
+        message: 'Invalid email or password',
       });
-      sports = [defaultSport];
+      return;
     }
 
-    const token = jwt.sign({ userId: user.id, email: user.email }, JWT_SECRET, {
-      expiresIn: JWT_EXPIRES_IN as any,
-    });
+    const token = signToken({ userId: user.id, email: user.email });
 
-    return res.status(200).json({
+    res.status(200).json({
       status: 'success',
+      message: 'Logged in successfully',
       data: {
         token,
         user: {
           id: user.id,
+          name: user.name,
           email: user.email,
-          fullName: user.fullName,
           bio: user.bio,
-          avatarUrl: user.avatarUrl,
-          heightCm: user.heightCm,
-          weightKg: user.weightKg,
-          sports,
+          isPrivate: user.isPrivate,
+          sports: user.sports,
         },
-        sports,
       },
     });
-  } catch (error: any) {
-    console.error('Login Error:', error);
-    return res.status(500).json({ status: 'error', message: error.message || 'Login failed' });
+  } catch (error) {
+    console.error('❌ Login Error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Internal server error during login',
+    });
   }
 };
 
-export const getMe = async (req: Request, res: Response) => {
+// 3. GET CURRENT LOGGED-IN ATHLETE (/api/auth/me)
+export const getMe = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const userId = (req as any).user?.userId || (req as any).user?.id;
-    if (!userId) {
-      return res.status(401).json({ status: 'error', message: 'Unauthorized' });
-    }
+    const userId = req.user?.userId;
 
-    let user = await prisma.user.findUnique({
+    const user = await prisma.user.findUnique({
       where: { id: userId },
-      include: {
-        athleteProfile: {
-          include: {
-            athleteSports: true,
-          },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        bio: true,
+        dateOfBirth: true,
+        gender: true,
+        heightCm: true,
+        weightKg: true,
+        avatarUrl: true,
+        isPrivate: true,
+        createdAt: true,
+        sports: {
+          orderBy: { createdAt: 'asc' },
+        },
+        aims: {
+          where: { status: 'ACTIVE' },
         },
       },
     });
 
     if (!user) {
-      return res.status(404).json({ status: 'error', message: 'User not found' });
-    }
-
-    // Auto-heal missing profile or sport
-    let profile = user.athleteProfile;
-    if (!profile) {
-      profile = await prisma.athleteProfile.create({
-        data: { userId: user.id },
-        include: { athleteSports: true },
+      res.status(404).json({
+        status: 'error',
+        message: 'Athlete account not found',
       });
+      return;
     }
 
-    let sports = profile.athleteSports || [];
-    if (sports.length === 0) {
-      const defaultSport = await prisma.athleteSport.create({
-        data: {
-          athleteProfileId: profile.id,
-          sportName: 'General Athletics',
-          skillLevel: 'INTERMEDIATE',
-          isPrimary: true,
-        },
-      });
-      sports = [defaultSport];
-    }
+    const activeSport = user.sports.find((s) => s.isActive) || user.sports[0] || null;
 
-    return res.status(200).json({
+    res.status(200).json({
       status: 'success',
       data: {
-        user: {
-          id: user.id,
-          email: user.email,
-          fullName: user.fullName,
-          bio: user.bio,
-          avatarUrl: user.avatarUrl,
-          heightCm: user.heightCm,
-          weightKg: user.weightKg,
-          sports,
-        },
-        sports,
+        user,
+        activeSport,
       },
     });
-  } catch (error: any) {
-    console.error('GetMe Error:', error);
-    return res.status(500).json({ status: 'error', message: error.message || 'Failed to get user' });
+  } catch (error) {
+    console.error('❌ GetMe Error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Failed to fetch athlete profile',
+    });
   }
 };

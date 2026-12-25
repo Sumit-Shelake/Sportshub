@@ -3,7 +3,7 @@ import { X, Dumbbell, Plus, Trash2, Link as LinkIcon, AlertCircle } from 'lucide
 import { useAuth } from '../../context/AuthContext';
 import { apiClient } from '../../api/client';
 import type { Aim, CustomFieldDefinition, Direction, WorkoutType } from '../../types';
-import { queryClient } from '../../App';
+import { queryClient } from '../../queryClient';
 
 interface WorkoutTypeModalProps {
   isOpen: boolean;

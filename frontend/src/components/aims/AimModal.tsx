@@ -3,7 +3,7 @@ import { X, Target, Calendar, TrendingUp, TrendingDown, AlertCircle } from 'luci
 import { useAuth } from '../../context/AuthContext';
 import { apiClient } from '../../api/client';
 import type { Aim, Direction } from '../../types';
-import { queryClient } from '../../App';
+import { queryClient } from '../../queryClient';
 
 interface AimModalProps {
   isOpen: boolean;

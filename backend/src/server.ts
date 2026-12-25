@@ -21,6 +21,7 @@ import snapshotRoutes from './routes/snapshot.routes';
 // Middleware Imports
 import { notFoundHandler } from './middlewares/not-found.middleware';
 import { globalErrorHandler } from './middlewares/error.middleware';
+import { sanitizeBody } from './middlewares/sanitize.middleware';
 
 // Cron Scheduler
 import { startCronJobs } from './services/cron/scheduler';
@@ -31,6 +32,7 @@ const app: Application = express();
 app.use(helmet());
 app.use(cors());
 app.use(express.json());
+app.use(sanitizeBody);
 app.use(morgan('dev'));
 
 // System Health Check
@@ -73,6 +75,20 @@ app.use(notFoundHandler);
 // Centralized Global Error Handler
 app.use(globalErrorHandler);
 
+const warmUpDatabase = async (): Promise<void> => {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      console.log('✅ Database connected');
+      return;
+    } catch {
+      console.log(`⏳ Waiting for database to wake up (attempt ${attempt}/5)...`);
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+  console.error('❌ Could not reach database. Check DATABASE_URL / internet / Neon dashboard.');
+};
+
 const PORT = Number(env.PORT) || 5000;
 
 if (env.NODE_ENV !== 'test') {
@@ -81,6 +97,13 @@ if (env.NODE_ENV !== 'test') {
 
     // Start Cron Jobs after server is running
     startCronJobs();
+
+    // Neon free tier suspends the DB after ~5 min idle (first request then fails).
+    // Wake it up on start (with retries) and ping every 4 min while the server runs.
+    warmUpDatabase();
+    setInterval(() => {
+      prisma.$queryRaw`SELECT 1`.catch(() => undefined);
+    }, 4 * 60 * 1000);
   });
 }
 
