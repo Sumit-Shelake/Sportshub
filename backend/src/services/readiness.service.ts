@@ -1,9 +1,10 @@
+
 import { prisma } from '../config/db';
 import { getLoadAnalytics } from './sports-science.service';
 import { getAllAimProgress } from './aim-progress.service';
 
 export interface ReadinessResult {
-  readinessScore: number; // 1 (Rest) to 10 (Go All Out)
+  readinessScore: number;
   guideline: string;
   suggestedIntensity: 'REST' | 'LIGHT' | 'MODERATE' | 'HARD' | 'MAX';
   reasons: string[];
@@ -31,11 +32,8 @@ export const getDailyReadiness = async (
   sportId?: string
 ): Promise<ReadinessResult> => {
   const reasons: string[] = [];
-  let readinessScore = 7; // Start at moderate-high (default fresh)
+  let readinessScore = 7;
 
-  // ==========================================
-  // 1. YESTERDAY'S FATIGUE CHECK
-  // ==========================================
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   yesterday.setHours(0, 0, 0, 0);
@@ -58,84 +56,86 @@ export const getDailyReadiness = async (
   });
 
   const hadSession = yesterdayLogs.length > 0;
-  const totalLoad = yesterdayLogs.reduce((s, l) => s + l.trainingLoad, 0);
-  const maxRPE = hadSession ? Math.max(...yesterdayLogs.map((l) => l.rpe)) : 0;
-  const wasPB = yesterdayLogs.some((l) => l.isPersonalBest);
+  const totalLoad = yesterdayLogs.reduce((sum, log) => sum + log.trainingLoad, 0);
+  const maxRPE = hadSession
+    ? Math.max(...yesterdayLogs.map((log) => log.rpe))
+    : 0;
+  const wasPB = yesterdayLogs.some((log) => log.isPersonalBest);
   const sessionCount = yesterdayLogs.length;
 
-  const yesterdaySummary = { hadSession, totalLoad, maxRPE, wasPB, sessionCount };
+  const yesterdaySummary = {
+    hadSession,
+    totalLoad,
+    maxRPE,
+    wasPB,
+    sessionCount,
+  };
 
   if (hadSession) {
     if (maxRPE >= 9) {
       readinessScore -= 3;
-      reasons.push('Kal ka session bohot intense tha (RPE 9+). Muscles ko recover hone de.');
+      reasons.push('Yesterday was very intense (RPE 9+). Prioritise recovery today.');
     } else if (maxRPE >= 7) {
       readinessScore -= 1.5;
-      reasons.push('Kal moderate-hard session tha. Aaj thoda easy rakh.');
+      reasons.push('Yesterday was a moderate-hard session. Keep today easier.');
     }
 
     if (wasPB) {
       readinessScore -= 1;
-      reasons.push('Kal Personal Best toda tha! Body pe extra stress pada hai.');
+      reasons.push('You achieved a personal best yesterday. Allow additional recovery.');
     }
 
     if (sessionCount >= 2) {
       readinessScore -= 1;
-      reasons.push('Kal double session tha. Recovery zaroori hai.');
+      reasons.push('You completed multiple sessions yesterday. Recovery is important.');
     }
   } else {
-    readinessScore += 0.5;
-    reasons.push('Kal rest tha — body fresh hai.');
+    reasons.push('No workout was logged yesterday. Consider how you feel before training.');
   }
 
-  // ==========================================
-  // 2. ACWR LOAD STATUS
-  // ==========================================
   const loadAnalytics = await getLoadAnalytics(userId, sportId);
   const { acwr, acwrZone } = loadAnalytics;
 
-  const loadStatus = { acwr, zone: acwrZone };
+  const loadStatus = {
+    acwr,
+    zone: acwrZone,
+  };
 
   if (acwrZone === 'DANGER') {
     readinessScore -= 3;
-    reasons.push(`⚠️ ACWR ${acwr} hai (Danger Zone). Overtraining ka high risk — aaj rest ya light mobility le.`);
+    reasons.push(`ACWR ${acwr} is in the danger zone. Consider rest or light recovery.`);
   } else if (acwrZone === 'CAUTION') {
     readinessScore -= 1.5;
-    reasons.push(`ACWR ${acwr} hai (Caution Zone). Load thoda zyada hai, aaj moderate rakh.`);
+    reasons.push(`ACWR ${acwr} is in the caution zone. Avoid a sudden increase in load.`);
   } else if (acwrZone === 'UNDERTRAINING') {
-    readinessScore += 1;
-    reasons.push(`ACWR ${acwr} hai (Below Average). Body ready hai, aaj hard push kar sakta hai!`);
+    reasons.push(`ACWR ${acwr} is below the usual range. Increase training gradually, not abruptly.`);
   } else {
-    reasons.push(`ACWR ${acwr} — Optimal zone me hai. Consistent reh!`);
+    reasons.push(`ACWR ${acwr} is in the optimal zone.`);
   }
 
-  // ==========================================
-  // 3. AIM URGENCY & TRAJECTORY
-  // ==========================================
   const aimProgress = await getAllAimProgress(userId, sportId);
-  const activeAims = aimProgress.filter((a) => a.status === 'ACTIVE');
+  const activeAims = aimProgress.filter((aim) => aim.status === 'ACTIVE');
 
   let mostUrgentAim: string | null = null;
   let daysToDeadline: number | null = null;
   let progressPercent: number | null = null;
 
   if (activeAims.length > 0) {
-    // Find most urgent aim (least days remaining with lowest progress)
-    const sorted = [...activeAims].sort((a, b) => a.daysRemaining - b.daysRemaining);
-    const urgent = sorted[0];
+    const sorted = [...activeAims].sort(
+      (a, b) => a.daysRemaining - b.daysRemaining
+    );
 
+    const urgent = sorted[0];
     mostUrgentAim = urgent.title;
     daysToDeadline = urgent.daysRemaining;
     progressPercent = urgent.progressPercentage;
 
     if (daysToDeadline <= 7 && progressPercent < 80) {
-      readinessScore += 1;
-      reasons.push(`🔥 Aim "${urgent.title}" ki deadline ${daysToDeadline} din me hai aur progress ${progressPercent}% hai. Aaj intense session zaroori hai!`);
-    } else if (daysToDeadline <= 14 && progressPercent < 60) {
-      readinessScore += 0.5;
-      reasons.push(`Aim "${urgent.title}" ke liye pace badhane ki zaroorat hai.`);
+      reasons.push(
+        `Your aim "${urgent.title}" has a deadline approaching. Review your plan, but do not increase intensity solely because of the deadline.`
+      );
     } else if (progressPercent >= 90) {
-      reasons.push(`🎉 Aim "${urgent.title}" almost achieved (${progressPercent}%)! Bas consistency rakh.`);
+      reasons.push(`Your aim "${urgent.title}" is nearly achieved. Maintain consistent training.`);
     }
   }
 
@@ -146,29 +146,29 @@ export const getDailyReadiness = async (
     progressPercent,
   };
 
-  // ==========================================
-  // 4. FINAL SCORE CLAMP & INTENSITY MAPPING
-  // ==========================================
-  readinessScore = Math.max(1, Math.min(10, Math.round(readinessScore * 10) / 10));
+  readinessScore = Math.max(
+    1,
+    Math.min(10, Math.round(readinessScore * 10) / 10)
+  );
 
   let suggestedIntensity: ReadinessResult['suggestedIntensity'];
   let guideline: string;
 
   if (readinessScore <= 3) {
     suggestedIntensity = 'REST';
-    guideline = `🛌 Aaj REST ka din hai. Body ko recover hone de — light stretching ya walk kar. Kal fresh hoke wapas aana!`;
+    guideline = 'Rest or gentle recovery may be appropriate today. Pay attention to pain, illness and unusual fatigue.';
   } else if (readinessScore <= 5) {
     suggestedIntensity = 'LIGHT';
-    guideline = `🧘 Aaj LIGHT session rakh — easy jog, mobility work, ya technique drill. Heavy push mat kar.`;
+    guideline = 'Keep training light. Consider mobility, easy technique work or a comfortable session.';
   } else if (readinessScore <= 7) {
     suggestedIntensity = 'MODERATE';
-    guideline = `💪 Aaj MODERATE intensity ka din hai. Normal training kar, par max effort mat laga.`;
+    guideline = 'A moderate session may be appropriate if you feel well. Avoid maximal efforts.';
   } else if (readinessScore <= 8.5) {
     suggestedIntensity = 'HARD';
-    guideline = `🔥 Body ready hai! Aaj HARD session laga — tempo, intervals, ya heavy lifts. Apne aim ke liye push kar!`;
+    guideline = 'A harder session may be considered if you feel recovered and have no warning symptoms. Avoid sudden load increases.';
   } else {
     suggestedIntensity = 'MAX';
-    guideline = `🚀 Peak readiness! Aaj MAX effort de sakta hai — PB attempt ya race-pace session ka best din hai!`;
+    guideline = 'The training-load indicators look favourable, but they cannot confirm full recovery. Use your own symptoms and coaching judgement before maximal efforts.';
   }
 
   return {
