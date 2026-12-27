@@ -1,49 +1,130 @@
-import React, { useState } from 'react';
+
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Dumbbell, Target, Trophy, Zap, Percent, Clock, Edit2 } from 'lucide-react';
+import {
+  Activity,
+  ArrowUpRight,
+  BarChart3,
+  Clock3,
+  Dumbbell,
+  Percent,
+  Target,
+  Trophy,
+  Zap,
+} from 'lucide-react';
+
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
-import type { WorkoutType, WorkoutSheetData, AimProgressReport, WorkoutLog } from '../types';
+import type {
+  AimProgressReport,
+  WorkoutLog,
+  WorkoutSheetData,
+  WorkoutType,
+} from '../types';
+
 import { PerformanceChart } from '../components/analytics/PerformanceChart';
 import { PbTimeline } from '../components/analytics/PbTimeline';
 import { AimTrajectoryCard } from '../components/analytics/AimTrajectoryCard';
 import { LogEditModal } from '../components/analytics/LogEditModal';
 
+const MetricCard = ({
+  label,
+  value,
+  detail,
+  icon: Icon,
+  accent = 'emerald',
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  icon: React.ElementType;
+  accent?: 'emerald' | 'amber' | 'blue' | 'purple';
+}) => {
+  const colors = {
+    emerald: 'text-emerald-300 bg-emerald-400/10',
+    amber: 'text-amber-300 bg-amber-400/10',
+    blue: 'text-blue-300 bg-blue-400/10',
+    purple: 'text-purple-300 bg-purple-400/10',
+  };
+
+  return (
+    <div className="rounded-2xl border border-white/[0.07] bg-[#111b28] p-4 md:p-5">
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-slate-400">{label}</span>
+        <span className={`grid h-9 w-9 place-items-center rounded-xl ${colors[accent]}`}>
+          <Icon size={17} />
+        </span>
+      </div>
+      <p className="text-2xl font-black tracking-tight text-white">{value}</p>
+      <p className="mt-1 text-[10px] text-slate-500">{detail}</p>
+    </div>
+  );
+};
+
+const SectionHeading = ({
+  title,
+  description,
+  icon: Icon,
+}: {
+  title: string;
+  description: string;
+  icon: React.ElementType;
+}) => (
+  <div className="mb-4 flex items-center gap-3">
+    <div className="grid h-10 w-10 place-items-center rounded-xl border border-emerald-400/15 bg-emerald-400/10 text-emerald-300">
+      <Icon size={19} />
+    </div>
+    <div>
+      <h2 className="text-base font-bold text-white">{title}</h2>
+      <p className="mt-1 text-xs text-slate-500">{description}</p>
+    </div>
+  </div>
+);
+
 export const Analytics: React.FC = () => {
   const { activeSport } = useAuth();
-  const [selectedWorkoutTypeId, setSelectedWorkoutTypeId] = useState<string>('');
+  const [selectedWorkoutTypeId, setSelectedWorkoutTypeId] = useState('');
   const [editingLog, setEditingLog] = useState<WorkoutLog | null>(null);
 
-  // 1. Fetch Workout Types
-  const { data: workoutTypes = [] } = useQuery<WorkoutType[]>({
+  const { data: workoutTypes = [], isLoading: isTypesLoading } = useQuery<WorkoutType[]>({
     queryKey: ['workout-types', activeSport?.id],
     queryFn: async () => {
       if (!activeSport) return [];
       const res = await apiClient.get(`/workout-types?sportId=${activeSport.id}`);
-      const list = res.data?.data?.workoutTypes ?? [];
-      if (list.length > 0 && !selectedWorkoutTypeId) {
-        setSelectedWorkoutTypeId(list[0].id);
-      }
-      return list;
+      return res.data?.data?.workoutTypes ?? [];
     },
     enabled: !!activeSport,
   });
 
+  useEffect(() => {
+    if (workoutTypes.length === 0) {
+      setSelectedWorkoutTypeId('');
+      return;
+    }
+
+    if (!workoutTypes.some((item) => item.id === selectedWorkoutTypeId)) {
+      setSelectedWorkoutTypeId(workoutTypes[0].id);
+    }
+  }, [workoutTypes, selectedWorkoutTypeId]);
+
   const activeWorkoutTypeId = selectedWorkoutTypeId || workoutTypes[0]?.id;
 
-  // 2. Fetch Dedicated Per-Workout Sheet Analytics
-  const { data: sheetData = null, refetch: refetchSheet, isLoading: isSheetLoading } = useQuery<WorkoutSheetData>({
-    queryKey: ['workout-sheet', activeWorkoutTypeId],
+  const {
+    data: sheetData = null,
+    refetch: refetchSheet,
+    isLoading: isSheetLoading,
+    isError: isSheetError,
+  } = useQuery<WorkoutSheetData>({
+    queryKey: ['workout-sheet', activeSport?.id, activeWorkoutTypeId],
     queryFn: async () => {
       if (!activeWorkoutTypeId) return null;
       const res = await apiClient.get(`/analytics/workout-sheet/${activeWorkoutTypeId}`);
-      return res.data.data || res.data || null;
+      return res.data?.data ?? res.data ?? null;
     },
-    enabled: !!activeWorkoutTypeId,
+    enabled: !!activeSport && !!activeWorkoutTypeId,
   });
 
-  // 3. Fetch Aim Trajectory Reports
-  const { data: aimReports = [] } = useQuery<AimProgressReport[]>({
+  const { data: aimReports = [], isLoading: isAimLoading } = useQuery<AimProgressReport[]>({
     queryKey: ['analytics-aim-progress', activeSport?.id],
     queryFn: async () => {
       if (!activeSport) return [];
@@ -54,118 +135,154 @@ export const Analytics: React.FC = () => {
   });
 
   if (!activeSport) {
-    return <div className="text-slate-400 text-sm">Please select a sport profile.</div>;
+    return (
+      <div className="rounded-2xl border border-dashed border-white/10 bg-[#101722] p-10 text-center">
+        <BarChart3 size={30} className="mx-auto mb-3 text-slate-500" />
+        <h2 className="text-lg font-bold text-white">Select a sport profile</h2>
+        <p className="mt-2 text-sm text-slate-400">Choose an active sport to view your analytics.</p>
+      </div>
+    );
   }
+
+  const improvement = sheetData?.improvementPercent ?? 0;
+  const currentBest = sheetData?.currentBest;
+  const unit = sheetData?.workoutType?.primaryMetricUnit || '';
+  const logs = sheetData?.logs ?? [];
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center space-x-1.5">
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Sports Science & Progression Vault</span>
-          </span>
-          <h1 className="text-2xl font-extrabold text-white mt-1">
-            {activeSport.name} Analytics Hub
-          </h1>
-        </div>
-
-        {/* Workout Template Selector Dropdown */}
-        {workoutTypes.length > 0 && (
-          <div className="flex items-center space-x-2">
-            <select
-              value={activeWorkoutTypeId || ''}
-              onChange={(e) => setSelectedWorkoutTypeId(e.target.value)}
-              className="bg-dark-800 text-white border border-dark-700 text-sm font-bold rounded-2xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              {workoutTypes.map((wt) => (
-                <option key={wt.id} value={wt.id}>
-                  ⚡ {wt.name} ({wt.primaryMetricName})
-                </option>
-              ))}
-            </select>
+      <header className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-br from-[#17332f] via-[#142330] to-[#101722] p-6 md:p-8">
+        <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-emerald-400/[0.08] blur-3xl" />
+        <div className="relative flex flex-col justify-between gap-5 md:flex-row md:items-end">
+          <div>
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+              <BarChart3 size={13} /> Performance intelligence
+            </div>
+            <h1 className="text-3xl font-black tracking-tight text-white">
+              {activeSport.name} Analytics
+            </h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-slate-400">
+              Review your progress, personal records, workout trends and goal trajectories.
+            </p>
           </div>
-        )}
-      </div>
 
-      {workoutTypes.length === 0 ? (
-        <div className="p-8 bg-dark-900 border border-dark-800 rounded-3xl text-center text-slate-400 text-sm">
-          No workout templates created for this sport yet. Define exercise templates on Home to view analytics sheets.
+          {workoutTypes.length > 0 && (
+            <div className="min-w-0 md:w-72">
+              <label className="mb-2 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Select workout sheet
+              </label>
+              <select
+                value={activeWorkoutTypeId || ''}
+                onChange={(event) => setSelectedWorkoutTypeId(event.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-[#0c1420] px-4 py-3 text-sm font-semibold text-white outline-none focus:border-emerald-400/50"
+              >
+                {workoutTypes.map((type) => (
+                  <option key={type.id} value={type.id}>
+                    {type.name} · {type.primaryMetricName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
-      ) : isSheetLoading || !sheetData ? (
-        <div className="p-12 text-center text-slate-500 animate-pulse">
-          Loading sports performance sheet...
+      </header>
+
+      {isTypesLoading ? (
+        <div className="rounded-2xl border border-white/[0.07] bg-[#111b28] p-8 text-center text-sm text-slate-400">
+          Loading workout templates...
+        </div>
+      ) : workoutTypes.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-white/10 bg-[#101722] p-9 text-center">
+          <Dumbbell size={30} className="mx-auto mb-3 text-slate-500" />
+          <h2 className="text-lg font-bold text-white">No workout sheets yet</h2>
+          <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
+            Create a workout template and log sessions to unlock performance analytics.
+          </p>
+        </div>
+      ) : isSheetLoading ? (
+        <div className="rounded-2xl border border-white/[0.07] bg-[#111b28] p-10 text-center text-sm text-slate-400">
+          Loading performance sheet...
+        </div>
+      ) : isSheetError || !sheetData ? (
+        <div className="rounded-2xl border border-red-400/20 bg-red-400/[0.06] p-8 text-center">
+          <p className="text-sm font-semibold text-red-300">Unable to load this workout sheet.</p>
+          <button
+            onClick={() => void refetchSheet()}
+            className="mt-3 rounded-lg border border-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/5"
+          >
+            Try again
+          </button>
         </div>
       ) : (
         <>
-          {/* Key Metric KPI Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="p-5 bg-dark-900 border border-dark-800 rounded-2xl space-y-1">
-              <span className="text-xs text-slate-400 flex items-center space-x-1">
-                <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                <span>Personal Best</span>
-              </span>
-              <span className="text-xl md:text-2xl font-black text-white block">
-                {sheetData.currentBest !== null ? `${sheetData.currentBest} ${sheetData.workoutType.primaryMetricUnit}` : 'N/A'}
-              </span>
-            </div>
+          <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <MetricCard
+              label="Personal best"
+              value={currentBest !== null ? `${currentBest} ${unit}` : '—'}
+              detail={sheetData.workoutType.primaryMetricName}
+              icon={Trophy}
+              accent="amber"
+            />
+            <MetricCard
+              label="Improvement"
+              value={`${improvement > 0 ? '+' : ''}${improvement}%`}
+              detail="Since your first recorded session"
+              icon={Percent}
+              accent="emerald"
+            />
+            <MetricCard
+              label="Efficiency index"
+              value={String(sheetData.efficiencyIndex ?? '—')}
+              detail="Workout sheet metric"
+              icon={Zap}
+              accent="blue"
+            />
+            <MetricCard
+              label="Total sessions"
+              value={String(sheetData.totalSessions ?? logs.length)}
+              detail="Recorded for this template"
+              icon={Clock3}
+              accent="purple"
+            />
+          </section>
 
-            <div className="p-5 bg-dark-900 border border-dark-800 rounded-2xl space-y-1">
-              <span className="text-xs text-slate-400 flex items-center space-x-1">
-                <Percent className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Improvement %</span>
-              </span>
-              <span className="text-xl md:text-2xl font-black text-emerald-400 block">
-                {sheetData.improvementPercent > 0 ? `+${sheetData.improvementPercent}%` : `${sheetData.improvementPercent}%`}
-              </span>
-            </div>
-
-            <div className="p-5 bg-dark-900 border border-dark-800 rounded-2xl space-y-1">
-              <span className="text-xs text-slate-400 flex items-center space-x-1">
-                <Zap className="w-3.5 h-3.5 text-blue-400" />
-                <span>Efficiency Index</span>
-              </span>
-              <span className="text-xl md:text-2xl font-black text-blue-400 block">
-                {sheetData.efficiencyIndex}
-              </span>
-            </div>
-
-            <div className="p-5 bg-dark-900 border border-dark-800 rounded-2xl space-y-1">
-              <span className="text-xs text-slate-400 flex items-center space-x-1">
-                <Clock className="w-3.5 h-3.5 text-purple-400" />
-                <span>Total Sessions</span>
-              </span>
-              <span className="text-xl md:text-2xl font-black text-white block">
-                {sheetData.totalSessions} logs
-              </span>
-            </div>
-          </div>
-
-          {/* Interactive Performance Curve */}
-          <PerformanceChart
-            trend={sheetData.trend}
-            metricName={sheetData.workoutType.primaryMetricName}
-            unit={sheetData.workoutType.primaryMetricUnit}
-            direction={sheetData.workoutType.direction}
-          />
-
-          {/* PB Milestone Timeline & Aim Trajectory Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <PbTimeline
-              timeline={sheetData.pbTimeline}
+          <section>
+            <PerformanceChart
+              trend={sheetData.trend || []}
+              metricName={sheetData.workoutType.primaryMetricName}
+              unit={unit}
               direction={sheetData.workoutType.direction}
             />
+          </section>
 
-            <div className="space-y-4">
-              <h3 className="text-base font-bold text-white flex items-center space-x-2">
-                <Target className="w-4 h-4 text-emerald-400" />
-                <span>Aim Trajectories & Rate of Improvement</span>
-              </h3>
+          <section className="grid gap-6 xl:grid-cols-2">
+            <div>
+              <SectionHeading
+                icon={Trophy}
+                title="Personal best milestones"
+                description="Your record-breaking sessions over time"
+              />
+              <PbTimeline
+                timeline={sheetData.pbTimeline || []}
+                direction={sheetData.workoutType.direction}
+              />
+            </div>
 
-              {aimReports.length === 0 ? (
-                <div className="p-6 bg-dark-900 border border-dashed border-dark-800 rounded-3xl text-center text-slate-500 text-xs">
-                  No active aims linked. Lock an aim on the Home dashboard to track target trajectory!
+            <div>
+              <SectionHeading
+                icon={Target}
+                title="Goal trajectories"
+                description="Progress and required improvement pace"
+              />
+              {isAimLoading ? (
+                <div className="rounded-2xl border border-white/[0.07] bg-[#111b28] p-8 text-center text-sm text-slate-400">
+                  Loading goal reports...
+                </div>
+              ) : aimReports.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/10 bg-[#101722] p-8 text-center">
+                  <Target size={25} className="mx-auto mb-3 text-slate-600" />
+                  <p className="text-sm font-semibold text-slate-300">No goal reports yet</p>
+                  <p className="mt-1 text-xs text-slate-500">Create a performance goal to track your trajectory.</p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -175,56 +292,67 @@ export const Analytics: React.FC = () => {
                 </div>
               )}
             </div>
-          </div>
+          </section>
 
-          {/* History Log Sheet with Reactive Edit Button */}
-          <div className="p-6 bg-dark-900 border border-dark-800 rounded-3xl shadow-xl space-y-4">
-            <h3 className="text-base font-bold text-white">
-              Session History ({sheetData.logs.length} entries)
-            </h3>
-
-            <div className="divide-y divide-dark-800">
-              {sheetData.logs.map((log) => (
-                <div
-                  key={log.id}
-                  className="py-3 flex items-center justify-between text-xs text-slate-300 hover:bg-dark-800/40 px-2 rounded-xl transition-colors"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center space-x-2">
-                      <span className="font-extrabold text-white text-sm">
-                        {log.primaryValue} {sheetData.workoutType.primaryMetricUnit}
-                      </span>
-                      {log.isPersonalBest && (
-                        <span className="text-[10px] font-bold text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/30">
-                          ★ PB
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-slate-500">
-                      {new Date(log.performedAt).toLocaleDateString()} • {log.durationMinutes}m • RPE {log.rpe} • {log.trainingLoad} AU
-                    </span>
-                  </div>
-
-                  <button
-                    onClick={() => setEditingLog(log)}
-                    className="p-2 text-slate-400 hover:text-emerald-400 hover:bg-dark-800 rounded-lg transition-colors flex items-center space-x-1"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                    <span>Edit</span>
-                  </button>
-                </div>
-              ))}
+          <section className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111b28]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] p-5">
+              <div>
+                <h2 className="text-base font-bold text-white">Session history</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  {logs.length} recorded entries for {sheetData.workoutType.name}
+                </p>
+              </div>
+              <span className="rounded-lg bg-emerald-400/10 px-3 py-1.5 text-xs font-bold text-emerald-300">
+                <Activity size={13} className="mr-1 inline" /> Live records
+              </span>
             </div>
-          </div>
+
+            {logs.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                No sessions have been recorded for this workout.
+              </div>
+            ) : (
+              <div className="divide-y divide-white/[0.06]">
+                {logs.map((log) => (
+                  <div key={log.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-white/[0.02]">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-white">
+                          {log.primaryValue} {unit}
+                        </span>
+                        {log.isPersonalBest && (
+                          <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 text-[9px] font-bold text-amber-300">
+                            ★ PERSONAL BEST
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {new Date(log.performedAt).toLocaleDateString()} · {log.durationMinutes} min · RPE {log.rpe} · {log.trainingLoad} AU
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={() => setEditingLog(log)}
+                      className="rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-emerald-400/30 hover:text-emerald-300"
+                    >
+                      Edit session <ArrowUpRight size={13} className="ml-1 inline" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
 
-      {/* Reactive Edit Modal */}
       <LogEditModal
         isOpen={!!editingLog}
         onClose={() => setEditingLog(null)}
         log={editingLog}
-        onSuccess={refetchSheet}
+        onSuccess={() => {
+          setEditingLog(null);
+          void refetchSheet();
+        }}
       />
     </div>
   );

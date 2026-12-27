@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
-import { X, Dumbbell, Plus, Trash2, Link as LinkIcon, AlertCircle } from 'lucide-react';
+
+import React, { useEffect, useState } from 'react';
+import {
+  X, Dumbbell, Plus, Trash2, Link2, AlertCircle, Save,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiClient, getApiError } from '../../api/client';
 import type { Aim, CustomFieldDefinition, Direction, WorkoutType } from '../../types';
 import { queryClient } from '../../queryClient';
 
-interface WorkoutTypeModalProps {
+interface Props {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
@@ -13,7 +16,10 @@ interface WorkoutTypeModalProps {
   initialWorkoutType?: WorkoutType | null;
 }
 
-export const WorkoutTypeModal: React.FC<WorkoutTypeModalProps> = ({
+const inputClass =
+  'w-full rounded-xl border border-white/10 bg-[#0c1420] px-3.5 py-3 text-sm text-white placeholder:text-slate-600 outline-none transition focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/10';
+
+export const WorkoutTypeModal: React.FC<Props> = ({
   isOpen,
   onClose,
   onSuccess,
@@ -21,251 +27,221 @@ export const WorkoutTypeModal: React.FC<WorkoutTypeModalProps> = ({
   initialWorkoutType,
 }) => {
   const { activeSport } = useAuth();
-  const [name, setName] = useState(initialWorkoutType?.name || '');
-  const [description, setDescription] = useState(initialWorkoutType?.description || '');
-  const [primaryMetricName, setPrimaryMetricName] = useState(initialWorkoutType?.primaryMetricName || 'Score');
-  const [primaryMetricUnit, setPrimaryMetricUnit] = useState(initialWorkoutType?.primaryMetricUnit || 'pts');
-  const [direction, setDirection] = useState<Direction>(initialWorkoutType?.direction || 'HIGHER_IS_BETTER');
-  const [linkedAimId, setLinkedAimId] = useState<string>(initialWorkoutType?.linkedAimId || '');
-  const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>(
-    initialWorkoutType?.customFields || []
-  );
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [primaryMetricName, setPrimaryMetricName] = useState('Score');
+  const [primaryMetricUnit, setPrimaryMetricUnit] = useState('pts');
+  const [direction, setDirection] = useState<Direction>('HIGHER_IS_BETTER');
+  const [linkedAimId, setLinkedAimId] = useState('');
+  const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+
+    setName(initialWorkoutType?.name || '');
+    setDescription(initialWorkoutType?.description || '');
+    setPrimaryMetricName(initialWorkoutType?.primaryMetricName || 'Score');
+    setPrimaryMetricUnit(initialWorkoutType?.primaryMetricUnit || 'pts');
+    setDirection(initialWorkoutType?.direction || 'HIGHER_IS_BETTER');
+    setLinkedAimId(initialWorkoutType?.linkedAimId || '');
+    setCustomFields(initialWorkoutType?.customFields || []);
+    setError(null);
+  }, [isOpen, initialWorkoutType]);
+
   if (!isOpen) return null;
 
-  const handleAddCustomField = () => {
-    setCustomFields([
-      ...customFields,
-      { name: '', unit: '', type: 'number' },
-    ]);
+  const addField = () => {
+    setCustomFields((current) => [...current, { name: '', unit: '', type: 'number' }]);
   };
 
-  const handleRemoveCustomField = (index: number) => {
-    setCustomFields(customFields.filter((_, i) => i !== index));
+  const updateField = (
+    index: number,
+    key: keyof CustomFieldDefinition,
+    value: string,
+  ) => {
+    setCustomFields((current) =>
+      current.map((field, i) =>
+        i === index ? { ...field, [key]: value } : field,
+      ),
+    );
   };
 
-  const handleCustomFieldChange = (index: number, key: keyof CustomFieldDefinition, value: string) => {
-    const updated = [...customFields];
-    updated[index] = { ...updated[index], [key]: value };
-    setCustomFields(updated);
+  const removeField = (index: number) => {
+    setCustomFields((current) => current.filter((_, i) => i !== index));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+
     if (!activeSport) {
-      setError('Active sport is not selected.');
+      setError('Please select an active sport first.');
       return;
     }
 
     if (!name.trim() || !primaryMetricName.trim() || !primaryMetricUnit.trim()) {
-      setError('Please fill all required metric fields.');
+      setError('Workout name, primary metric and unit are required.');
       return;
     }
 
-    setError(null);
+    const invalidField = customFields.some((field) => !field.name.trim());
+    if (invalidField) {
+      setError('Please enter a name for every custom field.');
+      return;
+    }
+
     setIsSubmitting(true);
+    setError(null);
+
+    const payload = {
+      sportId: activeSport.id,
+      linkedAimId: linkedAimId || null,
+      name: name.trim(),
+      description: description.trim() || null,
+      primaryMetricName: primaryMetricName.trim(),
+      primaryMetricUnit: primaryMetricUnit.trim(),
+      direction,
+      customFields: customFields.map((field) => ({
+        name: field.name.trim(),
+        unit: field.unit?.trim() || undefined,
+        type: field.type || 'number',
+      })),
+    };
 
     try {
-      const sanitizedCustomFields = customFields
-        .filter((f) => f.name && f.name.trim() !== '')
-        .map((f) => ({
-          name: f.name.trim(),
-          unit: f.unit ? f.unit.trim() : undefined,
-          type: f.type || 'number',
-        }));
-
-      const payload = {
-        sportId: activeSport.id,
-        linkedAimId: linkedAimId && linkedAimId.trim() !== '' ? linkedAimId : null,
-        name: name.trim(),
-        description: description && description.trim() !== '' ? description.trim() : null,
-        primaryMetricName: primaryMetricName.trim(),
-        primaryMetricUnit: primaryMetricUnit.trim(),
-        direction,
-        customFields: sanitizedCustomFields.length > 0 ? sanitizedCustomFields : null,
-      };
-
-      console.log('Submitting workout template payload:', payload);
-
       if (initialWorkoutType) {
         await apiClient.patch(`/workout-types/${initialWorkoutType.id}`, payload);
       } else {
         await apiClient.post('/workout-types', payload);
       }
 
-      // Invalidate cache across all pages
       await queryClient.invalidateQueries({ queryKey: ['workout-types'] });
       onSuccess();
       onClose();
-    } catch (err: any) {
-      console.error('Failed to save workout template:', err);
-      setError(getApiError(err, 'Failed to save workout template.'));
+    } catch (err) {
+      setError(getApiError(err, 'Unable to save workout template.'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-dark-900 border border-dark-800 w-full max-w-lg rounded-3xl p-6 md:p-8 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-4 border-b border-dark-800 mb-6">
-          <div className="flex items-center space-x-2.5 text-white font-bold text-lg">
-            <div className="p-2 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-400">
-              <Dumbbell className="w-5 h-5" />
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-white/10 bg-[#111b28] p-5 shadow-2xl md:p-7">
+        <div className="mb-6 flex items-start justify-between border-b border-white/[0.07] pb-5">
+          <div className="flex items-center gap-3">
+            <div className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-400/10 text-emerald-300">
+              <Dumbbell size={21} />
             </div>
-            <span>{initialWorkoutType ? 'Edit Workout Template' : 'Build Custom Workout Type'}</span>
+            <div>
+              <h2 className="text-lg font-bold text-white">
+                {initialWorkoutType ? 'Edit workout template' : 'Build a workout template'}
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Define your own metrics and tracking fields.
+              </p>
+            </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-dark-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
+          <button onClick={onClose} className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white" aria-label="Close">
+            <X size={19} />
           </button>
         </div>
 
         {error && (
-          <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center space-x-2.5 text-red-400 text-sm">
-            <AlertCircle className="w-5 h-5 flex-shrink-0" />
-            <span>{error}</span>
+          <div className="mb-5 flex items-center gap-2 rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300">
+            <AlertCircle size={17} />
+            {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-              Workout / Exercise Name
-            </label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Fly 30m Sprint, Back Squat 1RM, Free Kick Drill"
-              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+            <label className="mb-2 block text-xs font-semibold text-slate-400">TEMPLATE NAME *</label>
+            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. 5K Tempo Run, Back Squat, Sprint Drills" required />
           </div>
 
-          {/* Link to Aim (Optional) */}
+          <div>
+            <label className="mb-2 block text-xs font-semibold text-slate-400">DESCRIPTION</label>
+            <textarea className={inputClass} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What does this workout track?" />
+          </div>
+
           {aims.length > 0 && (
             <div>
-              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center space-x-1.5">
-                <LinkIcon className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Link with Performance Aim (Auto-Syncs PB)</span>
+              <label className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-400">
+                <Link2 size={14} className="text-emerald-400" /> LINK TO PERFORMANCE GOAL
               </label>
               <select
+                className={inputClass}
                 value={linkedAimId}
                 onChange={(e) => {
-                  const aimId = e.target.value;
-                  setLinkedAimId(aimId);
-                  const selectedAim = aims.find((a) => a.id === aimId);
-                  if (selectedAim) {
-                    setPrimaryMetricName(selectedAim.metricName);
-                    setPrimaryMetricUnit(selectedAim.unit);
-                    setDirection(selectedAim.direction);
+                  const id = e.target.value;
+                  setLinkedAimId(id);
+                  const aim = aims.find((item) => item.id === id);
+                  if (aim) {
+                    setPrimaryMetricName(aim.metricName);
+                    setPrimaryMetricUnit(aim.unit);
+                    setDirection(aim.direction);
                   }
                 }}
-                className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="">None (Independent Workout)</option>
+                <option value="">Independent template</option>
                 {aims.map((aim) => (
-                  <option key={aim.id} value={aim.id}>
-                    🎯 {aim.title} ({aim.metricName} in {aim.unit})
-                  </option>
+                  <option key={aim.id} value={aim.id}>{aim.title}</option>
                 ))}
               </select>
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-                Primary Metric Name
-              </label>
-              <input
-                type="text"
-                required
-                value={primaryMetricName}
-                onChange={(e) => setPrimaryMetricName(e.target.value)}
-                placeholder="e.g. Split Time, Weight"
-                className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+          <div className="rounded-2xl border border-white/[0.07] bg-black/10 p-4">
+            <h3 className="mb-3 text-sm font-bold text-white">Primary performance metric</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-2 block text-xs text-slate-400">Metric name *</label>
+                <input className={inputClass} value={primaryMetricName} onChange={(e) => setPrimaryMetricName(e.target.value)} placeholder="Time, Weight, Distance" required />
+              </div>
+              <div>
+                <label className="mb-2 block text-xs text-slate-400">Unit *</label>
+                <input className={inputClass} value={primaryMetricUnit} onChange={(e) => setPrimaryMetricUnit(e.target.value)} placeholder="sec, kg, km, reps" required />
+              </div>
             </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-                Primary Unit
-              </label>
-              <input
-                type="text"
-                required
-                value={primaryMetricUnit}
-                onChange={(e) => setPrimaryMetricUnit(e.target.value)}
-                placeholder="e.g. s, kg, m, reps"
-                className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+            <div className="mt-3">
+              <label className="mb-2 block text-xs text-slate-400">Personal best direction</label>
+              <select className={inputClass} value={direction} onChange={(e) => setDirection(e.target.value as Direction)}>
+                <option value="HIGHER_IS_BETTER">Higher is better (weight, distance, reps)</option>
+                <option value="LOWER_IS_BETTER">Lower is better (time, pace)</option>
+              </select>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-              Personal Best (PB) Direction
-            </label>
-            <select
-              value={direction}
-              onChange={(e) => setDirection(e.target.value as Direction)}
-              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="LOWER_IS_BETTER">Lower is Better (e.g. Faster sprint, reduced lap time)</option>
-              <option value="HIGHER_IS_BETTER">Higher is Better (e.g. Heavy lift, higher jump, more reps)</option>
-            </select>
-          </div>
-
-          {/* Dynamic Custom Fields Section */}
-          <div className="pt-3 border-t border-dark-800 space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                Custom Metric Fields (Optional)
-              </label>
-              <button
-                type="button"
-                onClick={handleAddCustomField}
-                className="text-xs text-blue-400 hover:text-blue-300 font-semibold flex items-center space-x-1"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Metric</span>
+          <div className="rounded-2xl border border-white/[0.07] p-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-white">Custom tracking fields</h3>
+                <p className="mt-1 text-xs text-slate-500">Add any extra metric your sport needs.</p>
+              </div>
+              <button type="button" onClick={addField} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-400/15">
+                <Plus size={14} /> Add field
               </button>
             </div>
 
             {customFields.length === 0 ? (
-              <p className="text-xs text-slate-500 italic">
-                No custom sub-metrics added (e.g. Rest Seconds, Reps, Heart Rate).
+              <p className="rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-slate-500">
+                No extra fields yet. Add reps, heart rate, sets, distance, surface, or any custom metric.
               </p>
             ) : (
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {customFields.map((field, idx) => (
-                  <div key={idx} className="flex items-center space-x-2">
-                    <input
-                      type="text"
-                      placeholder="Field Name (e.g. Reps)"
-                      value={field.name}
-                      onChange={(e) => handleCustomFieldChange(idx, 'name', e.target.value)}
-                      className="flex-1 bg-dark-800 border border-dark-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Unit (e.g. count)"
-                      value={field.unit || ''}
-                      onChange={(e) => handleCustomFieldChange(idx, 'unit', e.target.value)}
-                      className="w-24 bg-dark-800 border border-dark-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveCustomField(idx)}
-                      className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
+              <div className="space-y-3">
+                {customFields.map((field, index) => (
+                  <div key={index} className="grid grid-cols-1 gap-2 rounded-xl bg-black/15 p-3 sm:grid-cols-[1.3fr_0.8fr_0.9fr_auto]">
+                    <input className={inputClass} value={field.name} onChange={(e) => updateField(index, 'name', e.target.value)} placeholder="Field name" />
+                    <input className={inputClass} value={field.unit || ''} onChange={(e) => updateField(index, 'unit', e.target.value)} placeholder="Unit (optional)" />
+                    <select className={inputClass} value={field.type} onChange={(e) => updateField(index, 'type', e.target.value)}>
+                      <option value="number">Number</option>
+                      <option value="text">Text</option>
+                      <option value="boolean">Yes / No</option>
+                    </select>
+                    <button type="button" onClick={() => removeField(index)} className="grid h-10 w-10 place-items-center rounded-lg text-slate-500 hover:bg-red-400/10 hover:text-red-400" aria-label="Remove field">
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 ))}
@@ -273,20 +249,11 @@ export const WorkoutTypeModal: React.FC<WorkoutTypeModalProps> = ({
             )}
           </div>
 
-          <div className="pt-3 flex space-x-3">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex-1 bg-blue-500 hover:bg-blue-400 disabled:opacity-50 text-dark-950 font-bold py-3 rounded-xl transition-all shadow-lg shadow-blue-500/20 text-sm"
-            >
-              {isSubmitting ? 'Saving Template...' : initialWorkoutType ? 'Update Template' : 'Create Workout Template'}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-5 bg-dark-800 hover:bg-dark-700 text-slate-400 py-3 rounded-xl text-sm transition-colors"
-            >
-              Cancel
+          <div className="flex flex-col-reverse gap-2 border-t border-white/[0.07] pt-5 sm:flex-row">
+            <button type="button" onClick={onClose} className="rounded-xl border border-white/10 px-5 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5">Cancel</button>
+            <button type="submit" disabled={isSubmitting} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 py-3 text-sm font-extrabold text-[#07130f] hover:bg-emerald-300 disabled:opacity-50">
+              <Save size={16} />
+              {isSubmitting ? 'Saving...' : initialWorkoutType ? 'Update template' : 'Create template'}
             </button>
           </div>
         </form>

@@ -1,80 +1,112 @@
-import React, { useState, useEffect } from 'react';
-import { PlusCircle, Clock, Zap, Trophy, AlertCircle, CheckCircle2 } from 'lucide-react';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Activity, AlertCircle, CheckCircle2, Clock3, Flame, Trophy, Zap,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiClient, getApiError } from '../../api/client';
 import type { WorkoutType } from '../../types';
 import { RpeSlider } from './RpeSlider';
 
-interface WorkoutLogFormProps {
+interface Props {
   workoutTypes: WorkoutType[];
   onLogSuccess: () => void;
 }
 
-export const WorkoutLogForm: React.FC<WorkoutLogFormProps> = ({
-  workoutTypes,
-  onLogSuccess,
-}) => {
-  const { activeSport } = useAuth();
-  const [selectedWorkoutTypeId, setSelectedWorkoutTypeId] = useState<string>('');
-  const [primaryValue, setPrimaryValue] = useState<string>('');
-  const [durationMinutes, setDurationMinutes] = useState<string>('45');
-  const [rpe, setRpe] = useState<number>(6);
-  const [performedAt, setPerformedAt] = useState<string>(
-    new Date().toISOString().split('T')[0]
-  );
-  const [customValues, setCustomValues] = useState<Record<string, string>>({});
-  const [notes, setNotes] = useState<string>('');
+const inputClass =
+  'w-full rounded-xl border border-white/10 bg-[#0c1420] px-3.5 py-3 text-sm text-white outline-none transition focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/10';
 
+export const WorkoutLogForm: React.FC<Props> = ({ workoutTypes, onLogSuccess }) => {
+  const { activeSport } = useAuth();
+  const [selectedWorkoutTypeId, setSelectedWorkoutTypeId] = useState('');
+  const [primaryValue, setPrimaryValue] = useState('');
+  const [durationMinutes, setDurationMinutes] = useState('45');
+  const [rpe, setRpe] = useState(6);
+  const [performedAt, setPerformedAt] = useState(new Date().toLocaleDateString('en-CA'));
+  const [customValues, setCustomValues] = useState<Record<string, string | number | boolean>>({});
+  const [notes, setNotes] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pbAlert, setPbAlert] = useState<string | null>(null);
 
-  // Auto-select first workout type if none selected
   useEffect(() => {
-    if (workoutTypes.length > 0 && !selectedWorkoutTypeId) {
+    if (workoutTypes.length && !workoutTypes.some((type) => type.id === selectedWorkoutTypeId)) {
       setSelectedWorkoutTypeId(workoutTypes[0].id);
     }
   }, [workoutTypes, selectedWorkoutTypeId]);
 
-  const selectedWorkoutType = workoutTypes.find((wt) => wt.id === selectedWorkoutTypeId);
+  const selectedWorkoutType = workoutTypes.find((type) => type.id === selectedWorkoutTypeId);
+  const calculatedTrainingLoad = useMemo(
+    () => Math.round((Number(durationMinutes) || 0) * rpe),
+    [durationMinutes, rpe],
+  );
 
-  // Foster's Training Load (AU) = Duration * RPE
-  const durationNum = parseFloat(durationMinutes) || 0;
-  const calculatedTrainingLoad = Math.round(durationNum * rpe);
+  const updateCustomValue = (key: string, value: string | number | boolean) => {
+    setCustomValues((current) => ({ ...current, [key]: value }));
+  };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     if (!selectedWorkoutTypeId || !activeSport) return;
+
+    const metricValue = Number(primaryValue);
+    const duration = Number(durationMinutes);
+
+    if (!Number.isFinite(metricValue)) {
+      setError('Enter a valid number for the primary metric.');
+      return;
+    }
+
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 480) {
+      setError('Session duration must be between 1 and 480 minutes.');
+      return;
+    }
 
     setError(null);
     setPbAlert(null);
     setIsLoading(true);
 
+    const typedCustomValues: Record<string, string | number | boolean> = {};
+
+    selectedWorkoutType?.customFields?.forEach((field) => {
+      const value = customValues[field.name];
+      if (value === undefined || value === '') return;
+
+      if (field.type === 'number') {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) typedCustomValues[field.name] = parsed;
+      } else if (field.type === 'boolean') {
+        typedCustomValues[field.name] = Boolean(value);
+      } else {
+        typedCustomValues[field.name] = String(value);
+      }
+    });
+
     try {
       const payload = {
         workoutTypeId: selectedWorkoutTypeId,
-        performedAt: new Date(performedAt).toISOString(),
-        primaryValue: parseFloat(primaryValue),
-        durationMinutes: durationNum,
+        performedAt: new Date(`${performedAt}T12:00:00`).toISOString(),
+        primaryValue: metricValue,
+        durationMinutes: duration,
         rpe,
-        customValues,
-        notes: notes || null,
+        customValues: typedCustomValues,
+        notes: notes.trim() || null,
       };
 
-      const res = await apiClient.post('/workout-logs', payload);
-      const result = res.data?.data ?? {};
+      const response = await apiClient.post('/workout-logs', payload);
+      const result = response.data?.data ?? {};
 
       if (result.isNewPB) {
         setPbAlert(
-          `🔥 NEW PERSONAL BEST! Logged ${result.log?.primaryValue ?? payload.primaryValue} ${selectedWorkoutType?.primaryMetricUnit}. Your record has been locked!`
+          `New personal best! ${result.log?.primaryValue ?? metricValue} ${selectedWorkoutType?.primaryMetricUnit || ''}`,
         );
       }
 
-      // Reset form primary input
       setPrimaryValue('');
       setNotes('');
+      setCustomValues({});
       onLogSuccess();
-    } catch (err: any) {
+    } catch (err) {
       setError(getApiError(err, 'Failed to record workout session.'));
     } finally {
       setIsLoading(false);
@@ -82,166 +114,141 @@ export const WorkoutLogForm: React.FC<WorkoutLogFormProps> = ({
   };
 
   return (
-    <div className="bg-dark-900 border border-dark-800 rounded-3xl p-6 md:p-8 shadow-2xl space-y-6">
-      <div className="flex items-center justify-between pb-4 border-b border-dark-800">
-        <div className="flex items-center space-x-2.5">
-          <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
-            <PlusCircle className="w-5 h-5" />
+    <section className="overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-br from-[#152332] to-[#101722]">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] p-5 md:p-6">
+        <div className="flex items-center gap-3">
+          <div className="grid h-11 w-11 place-items-center rounded-xl border border-emerald-400/20 bg-emerald-400/10 text-emerald-300">
+            <Activity size={21} />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white">10-Second Daily Logger</h2>
-            <p className="text-xs text-slate-400">Record performance value, duration & Foster's RPE load</p>
+            <h2 className="text-base font-bold text-white">Record training session</h2>
+            <p className="mt-1 text-xs text-slate-500">Log the actual workout you completed.</p>
           </div>
         </div>
 
-        {/* Live Foster's Internal Training Load Badge */}
-        <div className="text-right">
-          <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-            Session Load (Foster's AU)
-          </span>
-          <span className="text-lg font-extrabold text-emerald-400">
-            {calculatedTrainingLoad} <span className="text-xs text-slate-400 font-normal">AU</span>
-          </span>
+        <div className="rounded-xl border border-emerald-400/15 bg-emerald-400/[0.07] px-4 py-2 text-right">
+          <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Session load</span>
+          <span className="text-xl font-black text-emerald-300">{calculatedTrainingLoad} <small className="text-xs font-medium text-slate-400">AU</small></span>
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center space-x-2.5 text-red-400 text-sm">
-          <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      <form onSubmit={handleSubmit} className="space-y-5 p-5 md:p-6">
+        {error && (
+          <div className="flex items-center gap-2 rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300">
+            <AlertCircle size={17} /> {error}
+          </div>
+        )}
 
-      {pbAlert && (
-        <div className="p-4 rounded-xl bg-sports-purple/10 border border-sports-purple/30 flex items-center space-x-2.5 text-purple-300 text-sm font-semibold animate-pulse">
-          <Trophy className="w-5 h-5 text-amber-400 flex-shrink-0" />
-          <span>{pbAlert}</span>
-        </div>
-      )}
+        {pbAlert && (
+          <div className="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm font-semibold text-amber-200">
+            <Trophy size={18} /> {pbAlert}
+          </div>
+        )}
 
-      <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Workout Type Selector */}
         <div>
-          <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-            Select Exercise / Drill
-          </label>
-          <select
-            value={selectedWorkoutTypeId}
-            onChange={(e) => setSelectedWorkoutTypeId(e.target.value)}
-            className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-3 text-sm text-white font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            {workoutTypes.map((wt) => (
-              <option key={wt.id} value={wt.id}>
-                ⚡ {wt.name} ({wt.primaryMetricName} in {wt.primaryMetricUnit})
+          <label className="mb-2 block text-xs font-semibold text-slate-400">WORKOUT TEMPLATE</label>
+          <select className={inputClass} value={selectedWorkoutTypeId} onChange={(e) => {
+            setSelectedWorkoutTypeId(e.target.value);
+            setCustomValues({});
+            setPrimaryValue('');
+          }} required>
+            {workoutTypes.map((type) => (
+              <option key={type.id} value={type.id}>
+                {type.name} — {type.primaryMetricName} ({type.primaryMetricUnit})
               </option>
             ))}
           </select>
+          {selectedWorkoutType?.description && (
+            <p className="mt-2 text-xs text-slate-500">{selectedWorkoutType.description}</p>
+          )}
         </div>
 
-        {/* Primary Metric & Performed At Date */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-semibold text-emerald-400 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-              <span>Primary Score ({selectedWorkoutType?.primaryMetricName || 'Value'})</span>
-              <span className="text-[10px] text-slate-500 font-mono">[{selectedWorkoutType?.primaryMetricUnit || 'unit'}]</span>
+            <label className="mb-2 block text-xs font-semibold text-emerald-300">
+              {selectedWorkoutType?.primaryMetricName || 'Performance value'} ({selectedWorkoutType?.primaryMetricUnit || 'unit'})
             </label>
-            <input
-              type="number"
-              step="any"
-              required
-              value={primaryValue}
-              onChange={(e) => setPrimaryValue(e.target.value)}
-              placeholder={`Enter ${selectedWorkoutType?.primaryMetricName || 'metric'} (e.g. 10.92 or 140)`}
-              className="w-full bg-dark-800 border border-emerald-500/40 rounded-xl px-4 py-3 text-base font-bold text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
+            <input className={inputClass} type="number" step="any" value={primaryValue} onChange={(e) => setPrimaryValue(e.target.value)} placeholder="Enter result" required />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-              Performed Date
+            <label className="mb-2 block text-xs font-semibold text-slate-400">SESSION DATE</label>
+            <input className={inputClass} type="date" value={performedAt} onChange={(e) => setPerformedAt(e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-400">
+              <Clock3 size={14} /> DURATION (MINUTES)
             </label>
-            <input
-              type="date"
-              required
-              value={performedAt}
-              onChange={(e) => setPerformedAt(e.target.value)}
-              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
+            <input className={inputClass} type="number" min={1} max={480} value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)} required />
+          </div>
+          <div className="rounded-xl border border-white/[0.06] bg-black/10 p-3">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Calculated training load</span>
+            <p className="mt-2 flex items-center gap-2 text-lg font-extrabold text-emerald-300">
+              <Flame size={17} /> {calculatedTrainingLoad} AU
+            </p>
+            <p className="mt-1 text-[10px] text-slate-500">Duration × session RPE</p>
           </div>
         </div>
 
-        {/* Duration Input */}
-        <div>
-          <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center space-x-1.5">
-            <Clock className="w-3.5 h-3.5 text-slate-500" />
-            <span>Session Duration (Minutes)</span>
-          </label>
-          <input
-            type="number"
-            min={1}
-            max={480}
-            required
-            value={durationMinutes}
-            onChange={(e) => setDurationMinutes(e.target.value)}
-            placeholder="e.g. 60"
-            className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          />
+        <div className="rounded-xl border border-white/[0.06] bg-black/10 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-white">Session effort</h3>
+              <p className="mt-1 text-xs text-slate-500">Rate how hard the session felt.</p>
+            </div>
+            <span className="rounded-lg bg-emerald-400/10 px-3 py-1.5 text-sm font-black text-emerald-300">{rpe}/10</span>
+          </div>
+          <RpeSlider value={rpe} onChange={setRpe} />
         </div>
 
-        {/* RPE 1-10 Slider */}
-        <RpeSlider value={rpe} onChange={(val) => setRpe(val)} />
-
-        {/* Dynamic Custom Fields (if configured in template) */}
-        {selectedWorkoutType?.customFields && selectedWorkoutType.customFields.length > 0 && (
-          <div className="pt-3 border-t border-dark-800 space-y-3">
-            <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">
-              Sub-Metrics & Custom Data
-            </label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {!!selectedWorkoutType?.customFields?.length && (
+          <div>
+            <div className="mb-3">
+              <h3 className="text-sm font-bold text-white">Additional session metrics</h3>
+              <p className="mt-1 text-xs text-slate-500">Fields configured in this workout template.</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
               {selectedWorkoutType.customFields.map((field) => (
-                <div key={field.name}>
-                  <label className="block text-[11px] text-slate-400 mb-1">
+                <div key={field.name} className="rounded-xl border border-white/[0.06] bg-black/10 p-3">
+                  <label className="mb-2 block text-xs font-semibold text-slate-300">
                     {field.name} {field.unit ? `(${field.unit})` : ''}
                   </label>
-                  <input
-                    type="text"
-                    value={customValues[field.name] || ''}
-                    onChange={(e) =>
-                      setCustomValues({ ...customValues, [field.name]: e.target.value })
-                    }
-                    placeholder={`e.g. 5 reps / 120 bpm`}
-                    className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
+
+                  {field.type === 'boolean' ? (
+                    <label className="flex cursor-pointer items-center gap-3 py-2 text-sm text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(customValues[field.name] ?? false)}
+                        onChange={(e) => updateCustomValue(field.name, e.target.checked)}
+                        className="h-4 w-4 accent-emerald-400"
+                      />
+                      Yes / completed
+                    </label>
+                  ) : (
+                    <input
+                      className={inputClass}
+                      type={field.type === 'number' ? 'number' : 'text'}
+                      step={field.type === 'number' ? 'any' : undefined}
+                      value={String(customValues[field.name] ?? '')}
+                      onChange={(e) => updateCustomValue(field.name, e.target.value)}
+                      placeholder={`Enter ${field.name.toLowerCase()}`}
+                    />
+                  )}
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* Optional Notes */}
         <div>
-          <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-            Coach / Athlete Notes (Optional)
-          </label>
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="e.g. Felt explosive off the blocks, slight wind resistance"
-            className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-          />
+          <label className="mb-2 block text-xs font-semibold text-slate-400">SESSION NOTES (OPTIONAL)</label>
+          <textarea className={inputClass} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="How did the session feel? Conditions, technique, recovery notes..." />
         </div>
 
-        {/* Submit Button */}
-        <button
-          type="submit"
-          disabled={isLoading || !primaryValue}
-          className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-dark-950 font-bold py-3.5 rounded-2xl flex items-center justify-center space-x-2 transition-all shadow-lg shadow-emerald-500/20 active:scale-[0.98] text-sm"
-        >
-          <Zap className="w-4 h-4" />
-          <span>{isLoading ? 'Recording Load & PB...' : 'Log Session (Calculate Load)'}</span>
+        <button type="submit" disabled={isLoading || !primaryValue || !selectedWorkoutTypeId} className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 py-3.5 text-sm font-extrabold text-[#07130f] shadow-lg shadow-emerald-400/10 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50">
+          {isLoading ? <Activity size={17} className="animate-pulse" /> : <Zap size={17} />}
+          {isLoading ? 'Saving session...' : 'Save training session'}
         </button>
       </form>
-    </div>
+    </section>
   );
 };

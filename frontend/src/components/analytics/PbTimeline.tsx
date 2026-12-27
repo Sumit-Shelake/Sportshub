@@ -1,90 +1,108 @@
+
 import React from 'react';
-import { Trophy, Calendar, Clock, Zap, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  CalendarDays,
+  Clock3,
+  Trophy,
+} from 'lucide-react';
 import type { PbTimelineEntry } from '../../types';
 
-interface PbTimelineProps {
+interface Props {
   timeline: PbTimelineEntry[];
   direction: 'HIGHER_IS_BETTER' | 'LOWER_IS_BETTER';
 }
 
-export const PbTimeline: React.FC<PbTimelineProps> = ({ timeline, direction }) => {
-  if (timeline.length === 0) {
+export const PbTimeline: React.FC<Props> = ({ timeline, direction }) => {
+  const entries = [...timeline].sort(
+    (a, b) =>
+      new Date(a.performedAt).getTime() -
+      new Date(b.performedAt).getTime(),
+  );
+
+  if (entries.length === 0) {
     return (
-      <div className="p-6 bg-dark-900 border border-dashed border-dark-800 rounded-3xl text-center text-slate-500 text-xs">
-        No PB records established yet.
+      <div className="rounded-2xl border border-dashed border-white/10 bg-[#101722] p-9 text-center">
+        <Trophy size={26} className="mx-auto mb-3 text-slate-600" />
+        <p className="text-sm font-semibold text-slate-300">No PB milestones yet</p>
+        <p className="mt-1 text-xs text-slate-500">
+          Your record-breaking performances will appear here.
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="p-6 bg-dark-900 border border-dark-800 rounded-3xl shadow-xl space-y-4">
-      <div className="flex items-center space-x-2">
-        <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
-          <Trophy className="w-5 h-5" />
-        </div>
+    <section className="rounded-2xl border border-white/[0.07] bg-[#111b28] p-5">
+      <div className="mb-5 flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-bold text-white">Personal Best (PB) Milestones</h3>
-          <p className="text-xs text-slate-400">Chronological history of broken records</p>
+          <h3 className="text-sm font-bold text-white">Record milestones</h3>
+          <p className="mt-1 text-xs text-slate-500">Chronological personal best history</p>
         </div>
+        <span className="rounded-lg bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-300">
+          {entries.length} records
+        </span>
       </div>
 
-      <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-dark-800">
-        {timeline.map((entry, index) => {
-          const isLatest = index === timeline.length - 1;
-          return (
-            <div key={entry.logId} className="relative group">
-              {/* Dot Icon */}
-              <div
-                className={`absolute -left-6 top-1 w-5 h-5 rounded-full border flex items-center justify-center text-[10px] ${
-                  isLatest
-                    ? 'bg-amber-500 text-dark-950 font-black border-amber-400 shadow-md shadow-amber-500/30'
-                    : 'bg-dark-800 text-slate-400 border-dark-700'
-                }`}
-              >
-                ★
-              </div>
+      <div className="relative space-y-3 pl-6 before:absolute before:bottom-4 before:left-[9px] before:top-3 before:w-px before:bg-white/10">
+        {entries.map((entry, index) => {
+          const isLatest = index === entries.length - 1;
+          const DeltaIcon =
+            direction === 'LOWER_IS_BETTER' ? ArrowDownRight : ArrowUpRight;
 
-              <div className="p-3.5 bg-dark-850 border border-dark-800 rounded-2xl flex items-center justify-between hover:border-dark-700 transition-all">
-                <div className="space-y-0.5">
-                  <div className="flex items-center space-x-2">
-                    <span className="text-sm font-extrabold text-white">
-                      {entry.value} {entry.unit}
-                    </span>
-                    {entry.improvementDelta !== 0 && (
-                      <span className="text-xs font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md flex items-center space-x-0.5">
-                        {direction === 'LOWER_IS_BETTER' ? (
-                          <ArrowDownRight className="w-3 h-3" />
-                        ) : (
-                          <ArrowUpRight className="w-3 h-3" />
-                        )}
-                        <span>
-                          {entry.improvementDelta > 0 ? `+${entry.improvementDelta}` : entry.improvementDelta}{' '}
-                          {entry.unit}
+          return (
+            <article key={entry.logId} className="relative">
+              <span className={`absolute -left-6 top-4 grid h-5 w-5 place-items-center rounded-full border ${
+                isLatest
+                  ? 'border-amber-300 bg-amber-400 text-[#17130a]'
+                  : 'border-white/10 bg-[#263445] text-slate-400'
+              }`}>
+                <Trophy size={10} />
+              </span>
+
+              <div className={`rounded-xl border p-4 ${
+                isLatest
+                  ? 'border-amber-400/20 bg-amber-400/[0.05]'
+                  : 'border-white/[0.06] bg-black/10'
+              }`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-lg font-black text-white">
+                        {entry.value} {entry.unit}
+                      </span>
+                      {isLatest && (
+                        <span className="rounded-full bg-amber-400/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                          Latest record
                         </span>
+                      )}
+                    </div>
+
+                    {entry.improvementDelta !== 0 && (
+                      <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-300">
+                        <DeltaIcon size={13} />
+                        {Math.abs(entry.improvementDelta)} {entry.unit} improvement
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center space-x-3 text-xs text-slate-400">
-                    <span className="flex items-center space-x-1">
-                      <Calendar className="w-3 h-3 text-slate-500" />
-                      <span>{new Date(entry.performedAt).toLocaleDateString()}</span>
-                    </span>
-                    <span>•</span>
-                    <span>{entry.durationMinutes}m (RPE {entry.rpe})</span>
+                  <div className="text-right text-[10px] text-slate-500">
+                    <p className="inline-flex items-center gap-1">
+                      <CalendarDays size={12} />
+                      {new Date(entry.performedAt).toLocaleDateString()}
+                    </p>
+                    <p className="mt-1 inline-flex items-center gap-1">
+                      <Clock3 size={12} />
+                      {entry.durationMinutes} min · RPE {entry.rpe}
+                    </p>
                   </div>
                 </div>
-
-                {isLatest && (
-                  <span className="text-[10px] uppercase font-extrabold tracking-wider text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-full">
-                    Current Record
-                  </span>
-                )}
               </div>
-            </div>
+            </article>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 };

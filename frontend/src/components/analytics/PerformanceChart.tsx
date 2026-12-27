@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Trophy, TrendingUp, Calendar, Zap } from 'lucide-react';
+
+import React, { useMemo, useState } from 'react';
+import { CalendarDays, TrendingDown, TrendingUp } from 'lucide-react';
 import type { TrendPoint } from '../../types';
 
 interface PerformanceChartProps {
@@ -15,169 +16,213 @@ export const PerformanceChart: React.FC<PerformanceChartProps> = ({
   unit,
   direction,
 }) => {
-  const [hoveredPoint, setHoveredPoint] = useState<TrendPoint | null>(null);
+  const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
 
-  if (trend.length === 0) {
+  const points = useMemo(() => {
+    const sorted = [...trend].sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+    );
+
+    if (sorted.length === 0) return [];
+
+    const width = 700;
+    const height = 260;
+    const left = 45;
+    const right = 20;
+    const top = 25;
+    const bottom = 35;
+
+    const values = sorted.map((item) => item.value);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const range = max - min || 1;
+
+    return sorted.map((item, index) => {
+      const x =
+        sorted.length === 1
+          ? width / 2
+          : left + (index / (sorted.length - 1)) * (width - left - right);
+
+      const y =
+        height -
+        bottom -
+        ((item.value - min) / range) * (height - top - bottom);
+
+      return { ...item, x, y };
+    });
+  }, [trend]);
+
+  const selectedPoint = points.find((point) => point.id === selectedPointId);
+  const latest = points[points.length - 1];
+  const first = points[0];
+
+  const improved =
+    first && latest
+      ? direction === 'HIGHER_IS_BETTER'
+        ? latest.value >= first.value
+        : latest.value <= first.value
+      : null;
+
+  if (points.length === 0) {
     return (
-      <div className="p-8 bg-dark-900 border border-dashed border-dark-800 rounded-3xl text-center text-slate-500 text-sm">
-        Not enough session data to plot performance trajectory. Log more workouts to see the curve!
+      <div className="rounded-2xl border border-dashed border-white/10 bg-[#101722] p-10 text-center">
+        <TrendingUp size={28} className="mx-auto mb-3 text-slate-600" />
+        <h3 className="text-sm font-bold text-slate-300">Not enough performance data</h3>
+        <p className="mt-1 text-xs text-slate-500">
+          Log more sessions to see your {metricName.toLowerCase()} progression.
+        </p>
       </div>
     );
   }
 
-  // Chart Dimensions
-  const width = 600;
-  const height = 220;
-  const paddingX = 40;
-  const paddingY = 30;
+  const linePath = points
+    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
+    .join(' ');
 
-  const values = trend.map((t) => t.value);
-  const minValue = Math.min(...values);
-  const maxValue = Math.max(...values);
-  const valueRange = maxValue - minValue === 0 ? 1 : maxValue - minValue;
-
-  // Calculate coordinates
-  const points = trend.map((t, index) => {
-    const x = paddingX + (index / (trend.length - 1 || 1)) * (width - paddingX * 2);
-    // If lower is better, higher value goes lower on chart (more inverted visually or standard)
-    const normalizedY = (t.value - minValue) / valueRange;
-    const y = height - paddingY - normalizedY * (height - paddingY * 2);
-    return { ...t, x, y };
-  });
-
-  const pathD = points.reduce(
-    (acc, curr, idx) => (idx === 0 ? `M ${curr.x} ${curr.y}` : `${acc} L ${curr.x} ${curr.y}`),
-    ''
-  );
+  const areaPath = `${linePath} L ${points[points.length - 1].x} 225 L ${points[0].x} 225 Z`;
 
   return (
-    <div className="p-6 bg-dark-900 border border-dark-800 rounded-3xl shadow-xl space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="space-y-1">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
-            <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Progression Curve</span>
-          </span>
-          <h3 className="text-base font-bold text-white">
-            {metricName} Trajectory ({unit})
+    <section className="rounded-2xl border border-white/[0.07] bg-[#111b28] p-5 md:p-6">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+            <TrendingUp size={14} /> Performance trend
+          </div>
+          <h3 className="text-lg font-bold text-white">
+            {metricName} progression
           </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            {points.length} recorded sessions · {unit}
+          </p>
         </div>
 
-        {hoveredPoint ? (
-          <div className="text-right text-xs">
-            <span className="font-extrabold text-emerald-400 text-sm">
-              {hoveredPoint.value} {unit}
-            </span>
-            <span className="text-slate-400 block">
-              {new Date(hoveredPoint.date).toLocaleDateString()} (RPE {hoveredPoint.rpe})
-            </span>
-          </div>
-        ) : (
-          <span className="text-xs text-slate-500 italic">Hover over points to inspect logs</span>
+        {improved !== null && (
+          <span className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold ${
+            improved
+              ? 'bg-emerald-400/10 text-emerald-300'
+              : 'bg-amber-400/10 text-amber-300'
+          }`}>
+            {improved ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+            {improved ? 'Improved vs first session' : 'Review your trend'}
+          </span>
         )}
       </div>
 
-      {/* SVG Canvas */}
+      {selectedPoint ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/15 bg-emerald-400/[0.06] p-3">
+          <div>
+            <p className="text-[10px] text-slate-400">Selected session</p>
+            <p className="mt-1 text-lg font-black text-emerald-300">
+              {selectedPoint.value} {unit}
+            </p>
+          </div>
+          <div className="text-right text-xs text-slate-400">
+            <p>{new Date(selectedPoint.date).toLocaleDateString()}</p>
+            <p className="mt-1">RPE {selectedPoint.rpe} · {selectedPoint.duration} min</p>
+          </div>
+        </div>
+      ) : (
+        <p className="mb-3 text-[11px] text-slate-500">
+          Select any chart point to inspect its session details.
+        </p>
+      )}
+
       <div className="w-full overflow-x-auto">
         <svg
-          viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-48 md:h-56 overflow-visible"
+          viewBox="0 0 700 260"
+          role="img"
+          aria-label={`${metricName} performance progression chart`}
+          className="h-auto min-w-[480px] w-full"
         >
-          {/* Subtle Grid Lines */}
-          <line
-            x1={paddingX}
-            y1={paddingY}
-            x2={width - paddingX}
-            y2={paddingY}
-            stroke="#1c2438"
-            strokeDasharray="4 4"
-          />
-          <line
-            x1={paddingX}
-            y1={height / 2}
-            x2={width - paddingX}
-            y2={height / 2}
-            stroke="#1c2438"
-            strokeDasharray="4 4"
-          />
-          <line
-            x1={paddingX}
-            y1={height - paddingY}
-            x2={width - paddingX}
-            y2={height - paddingY}
-            stroke="#1c2438"
-          />
-
-          {/* Area Fill Gradient under the line */}
           <defs>
-            <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#10b981" stopOpacity="0.25" />
-              <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+            <linearGradient id="performance-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#42d6a0" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#42d6a0" stopOpacity="0" />
             </linearGradient>
           </defs>
 
-          {points.length > 1 && (
-            <path
-              d={`${pathD} L ${points[points.length - 1].x} ${height - paddingY} L ${points[0].x} ${height - paddingY} Z`}
-              fill="url(#chartGradient)"
+          {[25, 90, 155, 225].map((y) => (
+            <line
+              key={y}
+              x1="45"
+              y1={y}
+              x2="680"
+              y2={y}
+              stroke="#263344"
+              strokeDasharray="4 6"
             />
-          )}
+          ))}
 
-          {/* Performance Line */}
+          <path d={areaPath} fill="url(#performance-area)" />
           <path
-            d={pathD}
+            d={linePath}
             fill="none"
-            stroke="#10b981"
+            stroke="#42d6a0"
             strokeWidth="3"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
 
-          {/* Data Points */}
-          {points.map((p) => {
-            const isHovered = hoveredPoint?.id === p.id;
-            return (
-              <g
-                key={p.id}
+          {points.map((point, index) => (
+            <g key={point.id}>
+              <circle
+                cx={point.x}
+                cy={point.y}
+                r={selectedPointId === point.id ? 9 : 6}
+                fill={point.isPb ? '#fbbf24' : '#42d6a0'}
+                stroke="#111b28"
+                strokeWidth="3"
+              />
+              <circle
+                cx={point.x}
+                cy={point.y}
+                r="15"
+                fill="transparent"
                 className="cursor-pointer"
-                onMouseEnter={() => setHoveredPoint(p)}
-                onMouseLeave={() => setHoveredPoint(null)}
-              >
-                {/* Outer Glow on PB */}
-                {p.isPb && (
-                  <circle
-                    cx={p.x}
-                    cy={p.y}
-                    r={isHovered ? 10 : 8}
-                    fill="#f59e0b"
-                    fillOpacity="0.3"
-                    className="animate-ping"
-                  />
-                )}
-
-                {/* Point Circle */}
-                <circle
-                  cx={p.x}
-                  cy={p.y}
-                  r={p.isPb ? 6 : isHovered ? 6 : 4}
-                  fill={p.isPb ? '#f59e0b' : '#10b981'}
-                  stroke="#0a0d14"
-                  strokeWidth="2"
-                />
-              </g>
-            );
-          })}
+                onClick={() => setSelectedPointId(point.id)}
+              />
+              {point.isPb && (
+                <text
+                  x={point.x}
+                  y={point.y - 13}
+                  fill="#fbbf24"
+                  fontSize="10"
+                  textAnchor="middle"
+                  fontWeight="bold"
+                >
+                  PB
+                </text>
+              )}
+              {(index === 0 || index === points.length - 1) && (
+                <text
+                  x={point.x}
+                  y="250"
+                  fill="#8492a5"
+                  fontSize="10"
+                  textAnchor="middle"
+                >
+                  {new Date(point.date).toLocaleDateString(undefined, {
+                    day: 'numeric',
+                    month: 'short',
+                  })}
+                </text>
+              )}
+            </g>
+          ))}
         </svg>
       </div>
 
-      <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-dark-800">
-        <span>Earliest Record ({minValue} {unit})</span>
-        <span className="flex items-center space-x-1.5 text-amber-400 font-semibold">
-          <Trophy className="w-3.5 h-3.5" />
-          <span>Gold Stars = Personal Bests (PB)</span>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-4 text-[10px] text-slate-500">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-emerald-400" /> Session
         </span>
-        <span>Latest Record ({maxValue} {unit})</span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-amber-400" /> Personal best
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <CalendarDays size={12} /> Chronological order
+        </span>
       </div>
-    </div>
+    </section>
   );
 };
