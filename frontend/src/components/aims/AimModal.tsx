@@ -1,5 +1,13 @@
-import React, { useState } from 'react';
-import { X, Target, Calendar, TrendingUp, TrendingDown, AlertCircle } from 'lucide-react';
+
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CalendarDays,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiClient, getApiError } from '../../api/client';
 import type { Aim, Direction } from '../../types';
@@ -12,6 +20,8 @@ interface AimModalProps {
   initialAim?: Aim | null;
 }
 
+const today = new Date().toISOString().slice(0, 10);
+
 export const AimModal: React.FC<AimModalProps> = ({
   isOpen,
   onClose,
@@ -19,22 +29,78 @@ export const AimModal: React.FC<AimModalProps> = ({
   initialAim,
 }) => {
   const { activeSport } = useAuth();
-  const [title, setTitle] = useState(initialAim?.title || '');
-  const [metricName, setMetricName] = useState(initialAim?.metricName || '');
-  const [unit, setUnit] = useState(initialAim?.unit || '');
-  const [direction, setDirection] = useState<Direction>(initialAim?.direction || 'LOWER_IS_BETTER');
-  const [baselineValue, setBaselineValue] = useState<string>(initialAim?.baselineValue?.toString() || '');
-  const [targetValue, setTargetValue] = useState<string>(initialAim?.targetValue?.toString() || '');
-  const [deadline, setDeadline] = useState(initialAim?.deadline ? initialAim.deadline.split('T')[0] : '');
+
+  const [title, setTitle] = useState('');
+  const [metricName, setMetricName] = useState('');
+  const [unit, setUnit] = useState('');
+  const [direction, setDirection] = useState<Direction>('LOWER_IS_BETTER');
+  const [baselineValue, setBaselineValue] = useState('');
+  const [targetValue, setTargetValue] = useState('');
+  const [deadline, setDeadline] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+
+    setTitle(initialAim?.title ?? '');
+    setMetricName(initialAim?.metricName ?? '');
+    setUnit(initialAim?.unit ?? '');
+    setDirection(initialAim?.direction ?? 'LOWER_IS_BETTER');
+    setBaselineValue(initialAim?.baselineValue?.toString() ?? '');
+    setTargetValue(initialAim?.targetValue?.toString() ?? '');
+    setDeadline(initialAim?.deadline?.slice(0, 10) ?? '');
+    setError(null);
+  }, [isOpen, initialAim]);
+
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const cleanTitle = title.trim();
+    const cleanMetric = metricName.trim();
+    const cleanUnit = unit.trim();
+    const baseline = Number(baselineValue);
+    const target = Number(targetValue);
+
     if (!activeSport) {
-      setError('Koi active sport nahi mila. Pehle top bar se ek sport add/select karo.');
+      setError('Please add or select a sport profile first.');
+      return;
+    }
+
+    if (!cleanTitle || !cleanMetric || !cleanUnit) {
+      setError('Please complete the aim title, metric name and unit.');
+      return;
+    }
+
+    if (
+      baselineValue.trim() === '' ||
+      targetValue.trim() === '' ||
+      !Number.isFinite(baseline) ||
+      !Number.isFinite(target)
+    ) {
+      setError('Enter valid numeric baseline and target values.');
+      return;
+    }
+
+    if (baseline === target) {
+      setError('Baseline and target must be different.');
+      return;
+    }
+
+    if (direction === 'LOWER_IS_BETTER' && target >= baseline) {
+      setError('For this metric, the target must be lower than the baseline.');
+      return;
+    }
+
+    if (direction === 'HIGHER_IS_BETTER' && target <= baseline) {
+      setError('For this metric, the target must be higher than the baseline.');
+      return;
+    }
+
+    if (deadline && deadline < today) {
+      setError('Choose a target deadline today or in the future.');
       return;
     }
 
@@ -44,13 +110,15 @@ export const AimModal: React.FC<AimModalProps> = ({
     try {
       const payload = {
         sportId: activeSport.id,
-        title: title.trim(),
-        metricName: metricName.trim(),
-        unit: unit.trim(),
+        title: cleanTitle,
+        metricName: cleanMetric,
+        unit: cleanUnit,
         direction,
-        baselineValue: parseFloat(baselineValue),
-        targetValue: parseFloat(targetValue),
-        deadline: deadline ? new Date(deadline).toISOString() : null,
+        baselineValue: baseline,
+        targetValue: target,
+        deadline: deadline
+          ? new Date(`${deadline}T00:00:00`).toISOString()
+          : null,
       };
 
       if (initialAim) {
@@ -59,179 +127,211 @@ export const AimModal: React.FC<AimModalProps> = ({
         await apiClient.post('/aims', payload);
       }
 
-      await queryClient.invalidateQueries({ queryKey: ['aims'] });
-      await queryClient.invalidateQueries({ queryKey: ['daily-readiness'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['aims'] }),
+        queryClient.invalidateQueries({ queryKey: ['daily-readiness'] }),
+        queryClient.invalidateQueries({ queryKey: ['aim-progress'] }),
+        queryClient.invalidateQueries({ queryKey: ['analytics-aim-progress'] }),
+      ]);
+
       onSuccess();
       onClose();
-    } catch (err: any) {
-      setError(getApiError(err, 'Failed to save Aim target.'));
+    } catch (err: unknown) {
+      setError(getApiError(err, 'Could not save this performance target.'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const inputClass =
+    'w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none transition placeholder:text-slate-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10';
+
+  const labelClass =
+    'mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-400';
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-dark-900 border border-dark-800 w-full max-w-lg rounded-3xl p-6 md:p-8 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-4 border-b border-dark-800 mb-6">
-          <div className="flex items-center space-x-2.5 text-white font-bold text-lg">
-            <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
-              <Target className="w-5 h-5" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl sm:p-7">
+        <div className="mb-6 flex items-start justify-between border-b border-slate-800 pb-5">
+          <div>
+            <div className="flex items-center gap-2 text-emerald-400">
+              <Target className="h-5 w-5" />
+              <span className="text-xs font-bold uppercase tracking-wider">
+                Performance planning
+              </span>
             </div>
-            <span>{initialAim ? 'Edit Performance Aim' : 'Set New Performance Aim'}</span>
+            <h2 className="mt-2 text-xl font-bold text-white">
+              {initialAim ? 'Edit performance target' : 'Create a new target'}
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Define a measurable outcome and a realistic deadline.
+            </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-dark-800 transition-colors"
+            disabled={isSubmitting}
+            aria-label="Close target form"
+            className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
         {error && (
-          <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center space-x-2.5 text-red-400 text-sm">
-            <AlertCircle className="w-5 h-5 flex-shrink-0" />
+          <div
+            role="alert"
+            className="mb-5 flex items-start gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-sm text-rose-300"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {!activeSport && (
+          <p className="mb-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-300">
+            Select a sport profile before creating a target.
+          </p>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-              Aim Title
-            </label>
+            <label className={labelClass}>Target title</label>
             <input
-              type="text"
               required
+              maxLength={120}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Sub-11s 100m Sprint or 200kg Deadlift"
-              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="e.g. Complete 5K in 22 minutes"
+              className={inputClass}
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-                Metric Name
-              </label>
+              <label className={labelClass}>Metric name</label>
               <input
-                type="text"
                 required
+                maxLength={60}
                 value={metricName}
-                onChange={(e) => setMetricName(e.target.value)}
-                placeholder="e.g. Time or Weight"
-                className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                onChange={(event) => setMetricName(event.target.value)}
+                placeholder="e.g. 5K time"
+                className={inputClass}
               />
             </div>
-
             <div>
-              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-                Unit of Measure
-              </label>
+              <label className={labelClass}>Unit</label>
               <input
-                type="text"
                 required
+                maxLength={20}
                 value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                placeholder="e.g. s, kg, m, reps"
-                className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                onChange={(event) => setUnit(event.target.value)}
+                placeholder="e.g. minutes, kg, seconds"
+                className={inputClass}
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-              Target Direction
-            </label>
+            <label className={labelClass}>How should this metric improve?</label>
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
+                aria-pressed={direction === 'LOWER_IS_BETTER'}
                 onClick={() => setDirection('LOWER_IS_BETTER')}
-                className={`p-3 rounded-xl border flex items-center justify-center space-x-2 text-xs font-bold transition-all ${
+                className={`flex min-h-14 items-center justify-center gap-2 rounded-xl border p-3 text-xs font-bold transition ${
                   direction === 'LOWER_IS_BETTER'
-                    ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400'
-                    : 'bg-dark-800 border-dark-700 text-slate-400 hover:text-white'
+                    ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300'
+                    : 'border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-600'
                 }`}
               >
-                <TrendingDown className="w-4 h-4" />
-                <span>Lower is Better (Speed/Time)</span>
+                <TrendingDown className="h-4 w-4" />
+                Lower is better
               </button>
-
               <button
                 type="button"
+                aria-pressed={direction === 'HIGHER_IS_BETTER'}
                 onClick={() => setDirection('HIGHER_IS_BETTER')}
-                className={`p-3 rounded-xl border flex items-center justify-center space-x-2 text-xs font-bold transition-all ${
+                className={`flex min-h-14 items-center justify-center gap-2 rounded-xl border p-3 text-xs font-bold transition ${
                   direction === 'HIGHER_IS_BETTER'
-                    ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400'
-                    : 'bg-dark-800 border-dark-700 text-slate-400 hover:text-white'
+                    ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300'
+                    : 'border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-600'
                 }`}
               >
-                <TrendingUp className="w-4 h-4" />
-                <span>Higher is Better (Load/Reps)</span>
+                <TrendingUp className="h-4 w-4" />
+                Higher is better
               </button>
             </div>
+            <p className="mt-2 text-[11px] text-slate-500">
+              Lower: race time, completion time. Higher: weight lifted,
+              distance, repetitions.
+            </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-                Baseline (Starting)
-              </label>
+              <label className={labelClass}>Current baseline</label>
               <input
+                required
                 type="number"
                 step="any"
-                required
                 value={baselineValue}
-                onChange={(e) => setBaselineValue(e.target.value)}
-                placeholder="e.g. 11.85"
-                className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                onChange={(event) => setBaselineValue(event.target.value)}
+                placeholder="e.g. 25"
+                className={inputClass}
               />
             </div>
-
             <div>
-              <label className="block text-xs font-semibold text-emerald-400 uppercase tracking-wider mb-1.5">
-                Target (Goal)
+              <label className={`${labelClass} text-emerald-300`}>
+                Target value
               </label>
               <input
+                required
                 type="number"
                 step="any"
-                required
                 value={targetValue}
-                onChange={(e) => setTargetValue(e.target.value)}
-                placeholder="e.g. 10.95"
-                className="w-full bg-dark-800 border border-emerald-500/50 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                onChange={(event) => setTargetValue(event.target.value)}
+                placeholder="e.g. 22"
+                className={`${inputClass} border-emerald-500/30 focus:border-emerald-400`}
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center space-x-1">
-              <Calendar className="w-3.5 h-3.5 text-slate-500" />
-              <span>Target Deadline (Optional)</span>
+            <label className={labelClass}>
+              <span className="inline-flex items-center gap-2">
+                <CalendarDays className="h-3.5 w-3.5" />
+                Target deadline (optional)
+              </span>
             </label>
             <input
               type="date"
+              min={today}
               value={deadline}
-              onChange={(e) => setDeadline(e.target.value)}
-              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              onChange={(event) => setDeadline(event.target.value)}
+              className={inputClass}
             />
           </div>
 
-          <div className="pt-3 flex space-x-3">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex-1 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-dark-950 font-bold py-3 rounded-xl transition-all shadow-lg shadow-emerald-500/20 text-sm"
-            >
-              {isSubmitting ? 'Locking Aim...' : initialAim ? 'Update Aim' : 'Lock Aim Target'}
-            </button>
+          <div className="flex flex-col-reverse gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 bg-dark-800 hover:bg-dark-700 text-slate-400 py-3 rounded-xl text-sm transition-colors"
+              disabled={isSubmitting}
+              className="rounded-xl border border-slate-700 px-5 py-3 text-sm font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-50"
             >
               Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || !activeSport}
+              className="rounded-xl bg-emerald-400 px-6 py-3 text-sm font-bold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSubmitting
+                ? 'Saving target...'
+                : initialAim
+                  ? 'Save changes'
+                  : 'Create performance target'}
             </button>
           </div>
         </form>

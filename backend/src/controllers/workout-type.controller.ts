@@ -2,18 +2,26 @@ import { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/db';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
-import { createWorkoutTypeSchema, updateWorkoutTypeSchema } from '../schemas/workout-type.schema';
+import {
+  createWorkoutTypeSchema,
+  updateWorkoutTypeSchema,
+} from '../schemas/workout-type.schema';
 
-// 1. CREATE CUSTOM WORKOUT TYPE
-export const createWorkoutType = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// 1. CREATE WORKOUT TEMPLATE
+export const createWorkoutType = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const userId = req.user?.userId;
+
     if (!userId) {
       res.status(401).json({ status: 'error', message: 'Unauthorized' });
       return;
     }
 
     const parsed = createWorkoutTypeSchema.safeParse(req.body);
+
     if (!parsed.success) {
       res.status(400).json({
         status: 'error',
@@ -32,23 +40,30 @@ export const createWorkoutType = async (req: AuthenticatedRequest, res: Response
       primaryMetricUnit,
       direction,
       customFields,
+      exerciseTemplates,
     } = parsed.data;
 
     const sport = await prisma.athleteSport.findFirst({
-      where: { id: String(sportId), userId: String(userId) },
+      where: {
+        id: sportId,
+        userId: String(userId),
+      },
     });
 
     if (!sport) {
-      res.status(404).json({ status: 'error', message: 'Sport not found in your profile' });
+      res.status(404).json({
+        status: 'error',
+        message: 'Sport not found in your profile',
+      });
       return;
     }
 
     if (linkedAimId) {
       const aim = await prisma.aim.findFirst({
         where: {
-          id: String(linkedAimId),
+          id: linkedAimId,
           userId: String(userId),
-          sportId: String(sportId),
+          sportId,
         },
       });
 
@@ -63,8 +78,11 @@ export const createWorkoutType = async (req: AuthenticatedRequest, res: Response
 
     const existing = await prisma.workoutType.findFirst({
       where: {
-        sportId: String(sportId),
-        name: { equals: name.trim(), mode: 'insensitive' },
+        sportId,
+        name: {
+          equals: name.trim(),
+          mode: 'insensitive',
+        },
       },
     });
 
@@ -79,30 +97,37 @@ export const createWorkoutType = async (req: AuthenticatedRequest, res: Response
     const workoutType = await prisma.workoutType.create({
       data: {
         userId: String(userId),
-        sportId: String(sportId),
-        linkedAimId: linkedAimId ? String(linkedAimId) : null,
+        sportId,
+        linkedAimId: linkedAimId || null,
         name: name.trim(),
         description: description?.trim() || null,
         primaryMetricName: primaryMetricName.trim(),
         primaryMetricUnit: primaryMetricUnit.trim(),
         direction,
         customFields: customFields as unknown as Prisma.InputJsonValue,
+        exerciseTemplates: exerciseTemplates as unknown as Prisma.InputJsonValue,
       },
     });
 
     res.status(201).json({
       status: 'success',
-      message: 'Workout type created successfully',
+      message: 'Workout template created successfully',
       data: { workoutType },
     });
   } catch (error) {
-    console.error('❌ CreateWorkoutType Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to create workout type' });
+    console.error('CreateWorkoutType Error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Failed to create workout type',
+    });
   }
 };
 
-// 2. GET ALL WORKOUT TYPES
-export const getWorkoutTypes = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// 2. GET ALL WORKOUT TEMPLATES
+export const getWorkoutTypes = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const userId = req.user?.userId;
     const { sportId } = req.query;
@@ -116,20 +141,27 @@ export const getWorkoutTypes = async (req: AuthenticatedRequest, res: Response):
 
     if (!targetSportId) {
       const activeSport = await prisma.athleteSport.findFirst({
-        where: { userId: String(userId), isActive: true },
+        where: {
+          userId: String(userId),
+          isActive: true,
+        },
       });
+
       targetSportId = activeSport?.id;
     }
 
     if (!targetSportId) {
-      res.status(200).json({ status: 'success', data: { workoutTypes: [] } });
+      res.status(200).json({
+        status: 'success',
+        data: { workoutTypes: [] },
+      });
       return;
     }
 
     const workoutTypes = await prisma.workoutType.findMany({
       where: {
         userId: String(userId),
-        sportId: String(targetSportId),
+        sportId: targetSportId,
       },
       orderBy: { createdAt: 'asc' },
       include: {
@@ -155,30 +187,43 @@ export const getWorkoutTypes = async (req: AuthenticatedRequest, res: Response):
       data: { workoutTypes },
     });
   } catch (error) {
-    console.error('❌ GetWorkoutTypes Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to fetch workout types' });
+    console.error('GetWorkoutTypes Error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Failed to fetch workout types',
+    });
   }
 };
 
-// 3. GET SINGLE WORKOUT TYPE DETAIL
-export const getWorkoutTypeById = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// 3. GET SINGLE WORKOUT TEMPLATE
+export const getWorkoutTypeById = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const userId = req.user?.userId;
     const workoutTypeId = req.params.id as string;
 
     if (!userId || !workoutTypeId) {
-      res.status(400).json({ status: 'error', message: 'Workout type ID is required' });
+      res.status(400).json({
+        status: 'error',
+        message: 'Workout type ID is required',
+      });
       return;
     }
 
     const workoutType = await prisma.workoutType.findFirst({
       where: {
-        id: String(workoutTypeId),
+        id: workoutTypeId,
         userId: String(userId),
       },
       include: {
         sport: {
-          select: { id: true, name: true, category: true },
+          select: {
+            id: true,
+            name: true,
+            category: true,
+          },
         },
         linkedAim: {
           select: {
@@ -202,7 +247,10 @@ export const getWorkoutTypeById = async (req: AuthenticatedRequest, res: Respons
     });
 
     if (!workoutType) {
-      res.status(404).json({ status: 'error', message: 'Workout type not found' });
+      res.status(404).json({
+        status: 'error',
+        message: 'Workout type not found',
+      });
       return;
     }
 
@@ -211,23 +259,33 @@ export const getWorkoutTypeById = async (req: AuthenticatedRequest, res: Respons
       data: { workoutType },
     });
   } catch (error) {
-    console.error('❌ GetWorkoutTypeById Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to fetch workout type' });
+    console.error('GetWorkoutTypeById Error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Failed to fetch workout type',
+    });
   }
 };
 
-// 4. UPDATE WORKOUT TYPE
-export const updateWorkoutType = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// 4. UPDATE WORKOUT TEMPLATE
+export const updateWorkoutType = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const userId = req.user?.userId;
     const workoutTypeId = req.params.id as string;
 
     if (!userId || !workoutTypeId) {
-      res.status(400).json({ status: 'error', message: 'Workout type ID is required' });
+      res.status(400).json({
+        status: 'error',
+        message: 'Workout type ID is required',
+      });
       return;
     }
 
     const parsed = updateWorkoutTypeSchema.safeParse(req.body);
+
     if (!parsed.success) {
       res.status(400).json({
         status: 'error',
@@ -239,56 +297,100 @@ export const updateWorkoutType = async (req: AuthenticatedRequest, res: Response
 
     const existing = await prisma.workoutType.findFirst({
       where: {
-        id: String(workoutTypeId),
+        id: workoutTypeId,
         userId: String(userId),
       },
     });
 
     if (!existing) {
-      res.status(404).json({ status: 'error', message: 'Workout type not found' });
+      res.status(404).json({
+        status: 'error',
+        message: 'Workout type not found',
+      });
       return;
     }
 
-    const { linkedAimId, customFields, ...rest } = parsed.data;
+    const {
+      linkedAimId,
+      customFields,
+      exerciseTemplates,
+      ...rest
+    } = parsed.data;
+
+    if (linkedAimId) {
+      const aim = await prisma.aim.findFirst({
+        where: {
+          id: linkedAimId,
+          userId: String(userId),
+          sportId: existing.sportId,
+        },
+      });
+
+      if (!aim) {
+        res.status(404).json({
+          status: 'error',
+          message: 'Aim not found or does not belong to this sport',
+        });
+        return;
+      }
+    }
 
     const updated = await prisma.workoutType.update({
-      where: { id: String(workoutTypeId) },
+      where: { id: workoutTypeId },
       data: {
         ...rest,
         ...(linkedAimId !== undefined
-          ? { linkedAimId: linkedAimId ? String(linkedAimId) : null }
+          ? { linkedAimId: linkedAimId || null }
           : {}),
         ...(customFields !== undefined
-          ? { customFields: customFields as unknown as Prisma.InputJsonValue }
+          ? {
+              customFields:
+                customFields as unknown as Prisma.InputJsonValue,
+            }
+          : {}),
+        ...(exerciseTemplates !== undefined
+          ? {
+              exerciseTemplates:
+                exerciseTemplates as unknown as Prisma.InputJsonValue,
+            }
           : {}),
       },
     });
 
     res.status(200).json({
       status: 'success',
-      message: 'Workout type updated successfully',
+      message: 'Workout template updated successfully',
       data: { workoutType: updated },
     });
   } catch (error) {
-    console.error('❌ UpdateWorkoutType Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to update workout type' });
+    console.error('UpdateWorkoutType Error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Failed to update workout type',
+    });
   }
 };
 
-// 5. DELETE WORKOUT TYPE
-export const deleteWorkoutType = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// 5. DELETE WORKOUT TEMPLATE
+export const deleteWorkoutType = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const userId = req.user?.userId;
     const workoutTypeId = req.params.id as string;
 
     if (!userId || !workoutTypeId) {
-      res.status(400).json({ status: 'error', message: 'Workout type ID is required' });
+      res.status(400).json({
+        status: 'error',
+        message: 'Workout type ID is required',
+      });
       return;
     }
 
     const existing = await prisma.workoutType.findFirst({
       where: {
-        id: String(workoutTypeId),
+        id: workoutTypeId,
         userId: String(userId),
       },
       include: {
@@ -299,7 +401,10 @@ export const deleteWorkoutType = async (req: AuthenticatedRequest, res: Response
     });
 
     if (!existing) {
-      res.status(404).json({ status: 'error', message: 'Workout type not found' });
+      res.status(404).json({
+        status: 'error',
+        message: 'Workout type not found',
+      });
       return;
     }
 
@@ -312,7 +417,7 @@ export const deleteWorkoutType = async (req: AuthenticatedRequest, res: Response
     }
 
     await prisma.workoutType.delete({
-      where: { id: String(workoutTypeId) },
+      where: { id: workoutTypeId },
     });
 
     res.status(200).json({
@@ -320,7 +425,10 @@ export const deleteWorkoutType = async (req: AuthenticatedRequest, res: Response
       message: `Workout type "${existing.name}" deleted successfully`,
     });
   } catch (error) {
-    console.error('❌ DeleteWorkoutType Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to delete workout type' });
+    console.error('DeleteWorkoutType Error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Failed to delete workout type',
+    });
   }
 };

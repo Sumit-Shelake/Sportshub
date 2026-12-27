@@ -1,366 +1,516 @@
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Activity,
   Award,
   CalendarDays,
-  ChartNoAxesCombined,
-  Edit3,
+  Cake,
+  CheckCircle2,
+  ChevronRight,
   FileBadge,
+  Medal,
+  PencilLine,
   Plus,
   Ruler,
   ShieldCheck,
+  Sparkles,
+  Target,
   Trophy,
   Weight,
 } from 'lucide-react';
-
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
-import type { Achievement, DigitalResumeData, VerifiedPb } from '../types';
-
+import type {
+  Achievement,
+  DigitalResumeData,
+  VerifiedPb,
+} from '../types';
 import { ProfileEditModal } from '../components/profile/ProfileEditModal';
 import { AchievementModal } from '../components/profile/AchievementModal';
 import { AchievementCard } from '../components/profile/AchievementCard';
 import { ResumePdfButton } from '../components/profile/ResumePdfButton';
 import { PrivacySettings } from '../components/profile/PrivacySettings';
 
-const StatCard = ({
+const getAge = (dateOfBirth?: string | null) => {
+  if (!dateOfBirth) return null;
+  const birth = new Date(dateOfBirth);
+  if (Number.isNaN(birth.getTime())) return null;
+
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const birthdayPending =
+    today.getMonth() < birth.getMonth() ||
+    (today.getMonth() === birth.getMonth() &&
+      today.getDate() < birth.getDate());
+
+  if (birthdayPending) age -= 1;
+  return age >= 0 ? age : null;
+};
+
+const formatDate = (value?: string | null) => {
+  if (!value) return 'Not added';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'Not added'
+    : date.toLocaleDateString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      });
+};
+
+const MetricCard = ({
   icon: Icon,
   label,
   value,
-  detail,
+  helper,
 }: {
   icon: React.ElementType;
   label: string;
   value: string;
-  detail?: string;
+  helper?: string;
 }) => (
-  <div className="rounded-2xl border border-white/[0.07] bg-[#111b28] p-4">
-    <div className="mb-3 flex items-center justify-between">
-      <span className="text-xs font-medium text-slate-400">{label}</span>
-      <Icon size={17} className="text-emerald-400" />
+  <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+    <div className="mb-3 flex items-center gap-2 text-slate-400">
+      <Icon className="h-4 w-4 text-emerald-400" />
+      <span className="text-xs font-medium">{label}</span>
     </div>
-    <div className="text-xl font-extrabold text-white">{value}</div>
-    {detail && <div className="mt-1 text-[11px] text-slate-500">{detail}</div>}
-  </div>
-);
-
-const SectionHeader = ({
-  icon: Icon,
-  title,
-  description,
-  action,
-}: {
-  icon: React.ElementType;
-  title: string;
-  description: string;
-  action?: React.ReactNode;
-}) => (
-  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-    <div className="flex items-center gap-3">
-      <div className="grid h-10 w-10 place-items-center rounded-xl border border-emerald-400/15 bg-emerald-400/10 text-emerald-400">
-        <Icon size={19} />
-      </div>
-      <div>
-        <h2 className="text-base font-bold text-white">{title}</h2>
-        <p className="mt-1 text-xs text-slate-500">{description}</p>
-      </div>
-    </div>
-    {action}
+    <p className="text-xl font-bold text-white">{value}</p>
+    {helper && <p className="mt-1 text-xs text-slate-500">{helper}</p>}
   </div>
 );
 
 export const Profile: React.FC = () => {
   const { user, activeSport, refreshProfile } = useAuth();
-
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [isAchievementModalOpen, setIsAchievementModalOpen] = useState(false);
 
-  const {
-    data: resumeData = null,
-    refetch: refetchResume,
-  } = useQuery<DigitalResumeData>({
+  const resumeQuery = useQuery<DigitalResumeData | null>({
     queryKey: ['digital-resume', activeSport?.id],
     queryFn: async () => {
-      const res = await apiClient.get('/resume');
-      return res.data?.data || res.data || null;
+      const response = await apiClient.get('/resume');
+      return response.data?.data ?? response.data ?? null;
     },
   });
 
-  const {
-    data: achievements = [],
-    refetch: refetchAchievements,
-  } = useQuery<Achievement[]>({
+  const achievementsQuery = useQuery<Achievement[]>({
     queryKey: ['achievements', activeSport?.id],
     queryFn: async () => {
       const query = activeSport ? `?sportId=${activeSport.id}` : '';
-      const res = await apiClient.get(`/achievements${query}`);
-      return res.data?.data?.achievements ?? [];
+      const response = await apiClient.get(`/achievements${query}`);
+      return response.data?.data?.achievements ?? [];
     },
   });
 
-  const { data: personalBests = [] } = useQuery<VerifiedPb[]>({
+  const personalBestsQuery = useQuery<VerifiedPb[]>({
     queryKey: ['personal-bests', activeSport?.id],
     queryFn: async () => {
       const query = activeSport ? `?sportId=${activeSport.id}` : '';
-      const res = await apiClient.get(`/workout-logs/personal-bests${query}`);
-      const rows = res.data?.data?.personalBests ?? [];
-
+      const response = await apiClient.get(
+        `/workout-logs/personal-bests${query}`,
+      );
+      const rows: any[] = response.data?.data?.personalBests ?? [];
       const seen = new Set<string>();
 
-      return rows
-        .filter((record: any) => {
-          if (seen.has(record.workoutTypeId)) return false;
-          seen.add(record.workoutTypeId);
-          return true;
-        })
-        .map((record: any) => ({
-          workoutTypeId: record.workoutTypeId,
-          workoutName: record.workoutType?.name ?? 'Workout',
-          primaryMetricName: record.workoutType?.primaryMetricName ?? '',
-          primaryMetricUnit: record.workoutType?.primaryMetricUnit ?? '',
-          direction: record.workoutType?.direction,
-          bestValue: record.primaryValue,
-          performedAt: record.performedAt,
-        }));
+      return rows.reduce<VerifiedPb[]>((result, row) => {
+        if (!row.workoutTypeId || seen.has(row.workoutTypeId)) return result;
+        seen.add(row.workoutTypeId);
+        result.push({
+          workoutTypeId: row.workoutTypeId,
+          workoutName: row.workoutType?.name ?? 'Workout',
+          primaryMetricName: row.workoutType?.primaryMetricName ?? 'Best',
+          primaryMetricUnit: row.workoutType?.primaryMetricUnit ?? '',
+          direction: row.workoutType?.direction,
+          bestValue: row.primaryValue,
+          performedAt: row.performedAt,
+        });
+        return result;
+      }, []);
     },
   });
 
-  const refetchAll = () => {
-    void refetchResume();
-    void refetchAchievements();
+  const achievements = achievementsQuery.data ?? [];
+  const personalBests = personalBestsQuery.data ?? [];
+  const resumeData = resumeQuery.data;
+  const age = getAge(user?.dateOfBirth);
+  const bmi = useMemo(() => {
+    if (!user?.heightCm || !user?.weightKg) return null;
+    const heightInMetres = user.heightCm / 100;
+    return (user.weightKg / (heightInMetres * heightInMetres)).toFixed(1);
+  }, [user?.heightCm, user?.weightKg]);
+
+  const refreshPortfolio = async () => {
+    await Promise.all([
+      resumeQuery.refetch(),
+      achievementsQuery.refetch(),
+      personalBestsQuery.refetch(),
+      refreshProfile(),
+    ]);
   };
 
-  const height = user?.heightCm;
-  const weight = user?.weightKg;
-  const bmi =
-    height && weight
-      ? (weight / Math.pow(height / 100, 2)).toFixed(1)
-      : null;
+  const initials = (user?.name ?? 'Athlete')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('');
 
-  const initials =
-    user?.name
-      ?.split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join('') || 'A';
-
-  const age = user?.dateOfBirth
-    ? Math.max(
-        0,
-        Math.floor(
-          (Date.now() - new Date(user.dateOfBirth).getTime()) /
-            (365.2425 * 24 * 60 * 60 * 1000),
-        ),
-      )
-    : null;
+  const profileCompletion = [
+    Boolean(user?.name),
+    Boolean(user?.bio),
+    Boolean(user?.dateOfBirth),
+    Boolean(user?.heightCm),
+    Boolean(user?.weightKg),
+    Boolean(activeSport?.name),
+  ].filter(Boolean).length;
 
   return (
-    <div className="space-y-8">
-      <section className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-br from-[#172b32] via-[#111d2a] to-[#101722] p-6 md:p-8">
-        <div className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full bg-emerald-400/[0.07] blur-3xl" />
+    <div className="mx-auto w-full max-w-6xl space-y-7 pb-10">
+      <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+            Athlete identity
+          </p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">
+            Athlete Profile
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Your sporting journey, records and achievements in one place.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ResumePdfButton />
+          <button
+            type="button"
+            onClick={() => setIsEditProfileOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-emerald-500/50 hover:bg-slate-700"
+          >
+            <PencilLine className="h-4 w-4" />
+            Edit profile
+          </button>
+        </div>
+      </header>
 
-        <div className="relative flex flex-col justify-between gap-6 md:flex-row md:items-start">
-          <div className="flex min-w-0 items-center gap-4">
-            <div className="grid h-20 w-20 shrink-0 place-items-center rounded-3xl border border-emerald-300/25 bg-emerald-400/10 text-2xl font-black text-emerald-300">
-              {initials}
+      <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 p-6 md:p-8">
+        <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-emerald-500/10 blur-3xl" />
+        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-center gap-4 md:gap-6">
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-emerald-400/30 bg-emerald-500/10 text-2xl font-black text-emerald-300 md:h-24 md:w-24 md:text-3xl">
+              {user?.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={`${user.name}'s profile`}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                initials || 'A'
+              )}
             </div>
-
             <div className="min-w-0">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                  Athlete profile
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="truncate text-2xl font-bold text-white md:text-3xl">
+                  {user?.name || 'Athlete'}
+                </h2>
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Athlete account
                 </span>
-                {activeSport?.name && (
-                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold text-slate-300">
+              </div>
+              <p className="mt-1 truncate text-sm text-slate-400">
+                {user?.email || 'Email not available'}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {activeSport && (
+                  <span className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200">
                     {activeSport.name}
                   </span>
                 )}
+                {activeSport?.category && (
+                  <span className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-400">
+                    {activeSport.category}
+                  </span>
+                )}
+                {age !== null && (
+                  <span className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-400">
+                    {age} years
+                  </span>
+                )}
               </div>
-
-              <h1 className="truncate text-2xl font-black tracking-tight text-white md:text-3xl">
-                {user?.name || 'Athlete'}
-              </h1>
-              <p className="mt-1 text-sm text-slate-400">
-                {user?.email || 'Athlete account'}
-              </p>
-              {age !== null && (
-                <p className="mt-1 text-xs text-slate-500">{age} years old</p>
-              )}
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <button
-              onClick={() => setIsEditProfileOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
-            >
-              <Edit3 size={15} />
-              Edit profile
-            </button>
-            <ResumePdfButton />
+          <div className="w-full max-w-xs rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-400">
+                Profile essentials
+              </span>
+              <span className="text-sm font-bold text-emerald-300">
+                {Math.round((profileCompletion / 6) * 100)}%
+              </span>
+            </div>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-all"
+                style={{ width: `${(profileCompletion / 6) * 100}%` }}
+              />
+            </div>
+            <p className="mt-2 text-[11px] text-slate-500">
+              Add your basic details to complete your athlete identity.
+            </p>
           </div>
         </div>
 
-        <div className="relative mt-7 border-t border-white/[0.08] pt-5">
-          <p className="mb-2 text-[10px] font-bold uppercase tracking-[1.5px] text-slate-500">
+        <div className="relative mt-7 border-t border-slate-800 pt-5">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
             About the athlete
           </p>
-          <p className="max-w-3xl text-sm leading-7 text-slate-300">
-            {user?.bio || 'Add your athlete bio, sporting journey and performance ambitions to complete your profile.'}
+          <p className="max-w-3xl whitespace-pre-wrap text-sm leading-7 text-slate-300">
+            {user?.bio ||
+              'Your athlete story has not been added yet. Share your sporting background, strengths and what you are working towards.'}
           </p>
         </div>
       </section>
 
       <section>
-        <SectionHeader
-          icon={ChartNoAxesCombined}
-          title="Athlete measurements"
-          description="Your current profile and body metrics"
-        />
-
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-white">Athlete at a glance</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Personal and physical profile details.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsEditProfileOpen(true)}
+            className="text-xs font-semibold text-emerald-400 hover:text-emerald-300"
+          >
+            Update details
+          </button>
+        </div>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard
+          <MetricCard
+            icon={Cake}
+            label="Date of birth"
+            value={age !== null ? `${age} years` : 'Not set'}
+            helper={formatDate(user?.dateOfBirth)}
+          />
+          <MetricCard
             icon={Ruler}
             label="Height"
-            value={height ? `${height} cm` : 'Not set'}
+            value={user?.heightCm ? `${user.heightCm} cm` : 'Not set'}
           />
-          <StatCard
+          <MetricCard
             icon={Weight}
             label="Weight"
-            value={weight ? `${weight} kg` : 'Not set'}
+            value={user?.weightKg ? `${user.weightKg} kg` : 'Not set'}
           />
-          <StatCard
-            icon={CalendarDays}
-            label="Date of birth"
-            value={user?.dateOfBirth ? new Date(user.dateOfBirth).toLocaleDateString() : 'Not set'}
-          />
-          <StatCard
-            icon={ChartNoAxesCombined}
-            label="BMI"
-            value={bmi || '—'}
-            detail="Screening metric only; not a performance verdict"
+          <MetricCard
+            icon={Activity}
+            label="BMI estimate"
+            value={bmi ? `${bmi} kg/m²` : 'Not available'}
+            helper="Informational only"
           />
         </div>
       </section>
 
-      <section>
-        <SectionHeader
-          icon={Trophy}
-          title="Personal best records"
-          description={`Best recorded performances${activeSport?.name ? ` in ${activeSport.name}` : ''}`}
-        />
-
-        {personalBests.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/10 bg-[#101722] px-5 py-10 text-center">
-            <Trophy size={27} className="mx-auto mb-3 text-slate-600" />
-            <p className="text-sm font-semibold text-slate-300">No personal bests yet</p>
+      <section className="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 md:p-6">
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Trophy className="h-5 w-5 text-amber-400" />
+              <h2 className="text-lg font-bold text-white">
+                Personal best records
+              </h2>
+            </div>
             <p className="mt-1 text-xs text-slate-500">
-              Log your training sessions to build your performance record.
+              Best performances recorded in your training logs.
+            </p>
+          </div>
+          <span className="rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-300">
+            {personalBests.length} records
+          </span>
+        </div>
+
+        {personalBestsQuery.isLoading ? (
+          <p className="py-8 text-center text-sm text-slate-500">
+            Loading your records...
+          </p>
+        ) : personalBestsQuery.isError ? (
+          <p className="py-8 text-center text-sm text-rose-400">
+            Could not load personal bests. Please try again.
+          </p>
+        ) : personalBests.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-700 p-7 text-center">
+            <Medal className="mx-auto h-8 w-8 text-slate-600" />
+            <p className="mt-3 text-sm font-semibold text-slate-300">
+              Your record board is waiting
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Log a workout and mark a personal best to see it here.
             </p>
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {personalBests.map((pb) => (
-              <div
-                key={pb.workoutTypeId}
-                className="rounded-2xl border border-amber-400/15 bg-gradient-to-br from-[#211e18] to-[#121a25] p-5"
+            {personalBests.map((record) => (
+              <article
+                key={record.workoutTypeId}
+                className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4"
               >
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
                     Personal best
                   </span>
-                  <Trophy size={17} className="text-amber-400" />
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                 </div>
-                <h3 className="text-sm font-bold text-white">{pb.workoutName}</h3>
-                <div className="mt-3 flex items-baseline gap-2">
-                  <span className="text-3xl font-black text-emerald-300">
-                    {pb.bestValue}
-                  </span>
-                  <span className="text-xs text-slate-400">{pb.primaryMetricUnit}</span>
-                </div>
-                <p className="mt-3 text-[11px] text-slate-500">
-                  Recorded {new Date(pb.performedAt).toLocaleDateString()}
+                <h3 className="mt-3 font-semibold text-white">
+                  {record.workoutName}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  {record.primaryMetricName}
                 </p>
-              </div>
+                <p className="mt-3 text-2xl font-black text-emerald-300">
+                  {record.bestValue}{' '}
+                  <span className="text-sm font-medium text-slate-400">
+                    {record.primaryMetricUnit}
+                  </span>
+                </p>
+                <p className="mt-2 text-[11px] text-slate-500">
+                  Recorded {formatDate(record.performedAt)}
+                </p>
+              </article>
             ))}
           </div>
         )}
       </section>
 
-      <section>
-        <SectionHeader
-          icon={Award}
-          title="Achievements & certificates"
-          description="Your competition results, medals and credentials"
-          action={
-            <button
-              onClick={() => setIsAchievementModalOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-3.5 py-2.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-400/15"
-            >
-              <Plus size={15} />
-              Add achievement
-            </button>
-          }
-        />
-
-        {achievements.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/10 bg-[#101722] px-5 py-10 text-center">
-            <FileBadge size={28} className="mx-auto mb-3 text-slate-600" />
-            <p className="text-sm font-semibold text-slate-300">Your achievement vault is empty</p>
+      <section className="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 md:p-6">
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <Award className="h-5 w-5 text-purple-400" />
+              <h2 className="text-lg font-bold text-white">
+                Achievements & certificates
+              </h2>
+            </div>
             <p className="mt-1 text-xs text-slate-500">
-              Add a competition result or upload a certificate to your athlete portfolio.
+              Your competition history, medals and supporting documents.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsAchievementModalOpen(true)}
+            disabled={!activeSport}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-purple-500/10 px-4 py-2.5 text-sm font-semibold text-purple-300 transition hover:bg-purple-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Plus className="h-4 w-4" />
+            Add achievement
+          </button>
+        </div>
+
+        {!activeSport && (
+          <p className="mb-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-300">
+            Add or select a sport before uploading an achievement.
+          </p>
+        )}
+
+        {achievementsQuery.isLoading ? (
+          <p className="py-8 text-center text-sm text-slate-500">
+            Loading achievements...
+          </p>
+        ) : achievementsQuery.isError ? (
+          <p className="py-8 text-center text-sm text-rose-400">
+            Could not load achievements. Please try again.
+          </p>
+        ) : achievements.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-700 p-8 text-center">
+            <FileBadge className="mx-auto h-9 w-9 text-slate-600" />
+            <p className="mt-3 text-sm font-semibold text-slate-300">
+              Build your sporting story
+            </p>
+            <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-slate-500">
+              Add competition results, medals and certificates. They will be
+              stored in your athlete portfolio.
             </p>
             <button
+              type="button"
               onClick={() => setIsAchievementModalOpen(true)}
-              className="mt-4 text-xs font-bold text-emerald-300 hover:text-emerald-200"
+              disabled={!activeSport}
+              className="mt-4 text-xs font-bold text-purple-300 hover:text-purple-200 disabled:opacity-40"
             >
-              + Add your first achievement
+              Add your first achievement <ChevronRight className="inline h-3 w-3" />
             </button>
           </div>
         ) : (
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid gap-3">
             {achievements.map((achievement) => (
               <AchievementCard
                 key={achievement.id}
                 achievement={achievement}
-                onRefresh={refetchAll}
+                onRefresh={refreshPortfolio}
               />
             ))}
           </div>
         )}
       </section>
 
-      <section className="rounded-2xl border border-white/[0.07] bg-[#101722] p-5 md:p-6">
-        <div className="mb-4 flex items-center gap-3">
-          <div className="grid h-10 w-10 place-items-center rounded-xl bg-slate-700/30 text-slate-300">
-            <ShieldCheck size={19} />
+      <section className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+          <div className="flex items-center gap-2">
+            <Target className="h-5 w-5 text-sky-400" />
+            <h3 className="font-semibold text-white">Training consistency</h3>
           </div>
-          <div>
-            <h2 className="text-sm font-bold text-white">Privacy & data controls</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Manage your athlete data and profile privacy
-            </p>
+          <p className="mt-3 text-2xl font-bold text-white">
+            {resumeData?.consistency?.activeDaysLast28 ?? 0}
+            <span className="ml-1 text-sm font-medium text-slate-500">
+              / 28 days
+            </span>
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Active training days in the last 28 days.
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-emerald-400" />
+            <h3 className="font-semibold text-white">Portfolio snapshot</h3>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-5">
+            <div>
+              <p className="text-2xl font-bold text-white">
+                {achievements.length}
+              </p>
+              <p className="text-xs text-slate-500">Achievements</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-white">
+                {personalBests.length}
+              </p>
+              <p className="text-xs text-slate-500">Personal bests</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-white">
+                {resumeData?.aims?.length ?? 0}
+              </p>
+              <p className="text-xs text-slate-500">Training aims</p>
+            </div>
           </div>
         </div>
-        <PrivacySettings />
       </section>
+
+      <PrivacySettings />
 
       <ProfileEditModal
         isOpen={isEditProfileOpen}
         onClose={() => setIsEditProfileOpen(false)}
         user={user}
-        onSuccess={() => {
-          void refreshProfile();
-          refetchAll();
-        }}
+        onSuccess={refreshPortfolio}
       />
 
       <AchievementModal
         isOpen={isAchievementModalOpen}
         onClose={() => setIsAchievementModalOpen(false)}
-        onSuccess={refetchAll}
+        onSuccess={refreshPortfolio}
       />
     </div>
   );

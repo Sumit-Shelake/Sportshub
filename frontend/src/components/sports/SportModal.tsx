@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
-import { X, Plus, Dumbbell, Trash2, Check } from 'lucide-react';
+
+import React, { useEffect, useState } from 'react';
+import {
+  Activity,
+  Check,
+  CirclePlus,
+  Dumbbell,
+  LoaderCircle,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiClient, getApiError } from '../../api/client';
 
@@ -8,157 +18,304 @@ interface SportModalProps {
   onClose: () => void;
 }
 
-export const SportModal: React.FC<SportModalProps> = ({ isOpen, onClose }) => {
+const categories = [
+  { value: 'Athletics', label: 'Athletics / Running' },
+  { value: 'Strength', label: 'Strength / Powerlifting' },
+  { value: 'Team Sports', label: 'Team Sports' },
+  { value: 'Racquet Sports', label: 'Racquet Sports' },
+  { value: 'Combat Sports', label: 'Combat Sports' },
+  { value: 'Water Sports', label: 'Water Sports' },
+  { value: 'Other', label: 'Other category' },
+];
+
+export const SportModal: React.FC<SportModalProps> = ({
+  isOpen,
+  onClose,
+}) => {
   const { sports, activeSport, switchSport, refreshProfile } = useAuth();
+
   const [isAdding, setIsAdding] = useState(false);
   const [newSportName, setNewSportName] = useState('');
   const [newSportCategory, setNewSportCategory] = useState('Athletics');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [sportError, setSportError] = useState<string | null>(null);
+  const [deletingSportId, setDeletingSportId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIsAdding(false);
+      setError(null);
+      setNewSportName('');
+      setNewSportCategory('Athletics');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const handleCreateSport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSportName.trim()) return;
+  const handleCreateSport = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const cleanName = newSportName.trim();
 
-    setSportError(null);
+    if (!cleanName) {
+      setError('Enter a sport name first.');
+      return;
+    }
+
+    if (
+      sports.some(
+        (sport) => sport.name.trim().toLowerCase() === cleanName.toLowerCase(),
+      )
+    ) {
+      setError('This sport profile already exists.');
+      return;
+    }
+
+    setError(null);
     setIsSubmitting(true);
+
     try {
       await apiClient.post('/sports', {
-        name: newSportName.trim(),
+        name: cleanName,
         category: newSportCategory,
       });
+
       await refreshProfile();
       setNewSportName('');
+      setNewSportCategory('Athletics');
       setIsAdding(false);
-    } catch (err) {
-      console.error('Failed to create sport', err);
-      setSportError(getApiError(err, 'Sport save nahi ho paya.'));
+    } catch (err: unknown) {
+      setError(getApiError(err, 'Could not create this sport profile.'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDeleteSport = async (sportId: string) => {
+  const handleDeleteSport = async (sportId: string, sportName: string) => {
     if (sports.length <= 1) {
-      alert('You must keep at least one active sport profile.');
+      setError('You must keep at least one sport profile.');
       return;
     }
-    if (!confirm('Are you sure you want to delete this sport and all associated records?')) return;
+
+    const confirmed = window.confirm(
+      `Delete "${sportName}" and its associated training records? This action may permanently remove related data.`,
+    );
+
+    if (!confirmed) return;
+
+    setError(null);
+    setDeletingSportId(sportId);
 
     try {
       await apiClient.delete(`/sports/${sportId}`);
       await refreshProfile();
-    } catch (err) {
-      console.error('Failed to delete sport', err);
+    } catch (err: unknown) {
+      setError(getApiError(err, 'Could not delete this sport profile.'));
+    } finally {
+      setDeletingSportId(null);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-dark-900 border border-dark-800 w-full max-w-md rounded-2xl p-6 shadow-2xl relative">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-dark-800 mb-4">
-          <div className="flex items-center space-x-2 text-white font-bold text-lg">
-            <Dumbbell className="w-5 h-5 text-emerald-400" />
-            <span>Manage Sports</span>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl sm:p-7">
+        <div className="mb-6 flex items-start justify-between border-b border-slate-800 pb-5">
+          <div>
+            <div className="flex items-center gap-2 text-emerald-400">
+              <Dumbbell className="h-5 w-5" />
+              <span className="text-xs font-bold uppercase tracking-wider">
+                Athlete setup
+              </span>
+            </div>
+            <h2 className="mt-2 text-xl font-bold text-white">
+              Manage sport profiles
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Keep separate training records and targets for each sport.
+            </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-dark-800"
+            aria-label="Close sports manager"
+            className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-800 hover:text-white"
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Sports List */}
-        <div className="space-y-2 mb-6 max-h-60 overflow-y-auto pr-1">
+        {error && (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300"
+          >
+            {error}
+          </div>
+        )}
+
+        <div className="mb-3 flex items-center justify-between">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Your sports
+          </p>
+          <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-400">
+            {sports.length} profiles
+          </span>
+        </div>
+
+        <div className="mb-6 space-y-2">
           {sports.map((sport) => {
             const isActive = sport.id === activeSport?.id;
+            const isDeleting = deletingSportId === sport.id;
+
             return (
               <div
                 key={sport.id}
-                className={`p-3 rounded-xl border flex items-center justify-between transition-all ${
+                className={`flex items-center gap-3 rounded-2xl border p-3 transition ${
                   isActive
-                    ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-400'
-                    : 'bg-dark-800/50 border-dark-700/60 text-slate-300 hover:border-slate-600'
+                    ? 'border-emerald-500/40 bg-emerald-500/10'
+                    : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
                 }`}
               >
-                <div
-                  className="flex-1 cursor-pointer flex items-center space-x-2"
+                <button
+                  type="button"
+                  disabled={isDeleting}
                   onClick={() => {
                     switchSport(sport.id);
                     onClose();
                   }}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
                 >
-                  <span className="font-semibold text-sm">{sport.name}</span>
-                  <span className="text-xs text-slate-500">({sport.category})</span>
-                  {isActive && <Check className="w-4 h-4 text-emerald-400" />}
-                </div>
+                  <span
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                      isActive
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <Activity className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-white">
+                      {sport.name}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-slate-500">
+                      {sport.category}
+                    </span>
+                  </span>
+                  {isActive && (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-300">
+                      <Check className="h-3 w-3" />
+                      Active
+                    </span>
+                  )}
+                </button>
 
                 {sports.length > 1 && (
                   <button
-                    onClick={() => handleDeleteSport(sport.id)}
-                    className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
+                    type="button"
+                    disabled={isDeleting || deletingSportId !== null}
+                    onClick={() => handleDeleteSport(sport.id, sport.name)}
+                    aria-label={`Delete ${sport.name}`}
+                    title="Delete sport profile"
+                    className="rounded-xl p-2 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-40"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    {isDeleting ? (
+                      <LoaderCircle className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
                   </button>
                 )}
               </div>
             );
           })}
+
+          {sports.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-slate-700 p-6 text-center">
+              <Activity className="mx-auto h-8 w-8 text-slate-600" />
+              <p className="mt-2 text-sm font-semibold text-slate-300">
+                No sport profiles yet
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Add your first sport to get started.
+              </p>
+            </div>
+          )}
         </div>
 
-        {/* Add Sport Toggle / Form */}
         {!isAdding ? (
           <button
-            onClick={() => setIsAdding(true)}
-            className="w-full bg-dark-800 hover:bg-dark-700 border border-dark-700 text-emerald-400 font-semibold py-2.5 rounded-xl flex items-center justify-center space-x-2 text-sm transition-colors"
+            type="button"
+            onClick={() => {
+              setError(null);
+              setIsAdding(true);
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-500/40 bg-emerald-500/5 py-3 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/10"
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Another Sport</span>
+            <CirclePlus className="h-4 w-4" />
+            Add another sport
           </button>
         ) : (
-          <form onSubmit={handleCreateSport} className="space-y-3 pt-2 border-t border-dark-800">
-            {sportError && (
-              <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">{sportError}</p>
-            )}
-            <input
-              type="text"
-              required
-              value={newSportName}
-              onChange={(e) => setNewSportName(e.target.value)}
-              placeholder="Sport Name (e.g. Olympic Weightlifting)"
-              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
+          <form
+            onSubmit={handleCreateSport}
+            className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950/60 p-4"
+          >
+            <div className="flex items-center gap-2">
+              <Plus className="h-4 w-4 text-emerald-400" />
+              <h3 className="text-sm font-bold text-white">
+                New sport profile
+              </h3>
+            </div>
 
-            <select
-              value={newSportCategory}
-              onChange={(e) => setNewSportCategory(e.target.value)}
-              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3.5 py-2 text-sm text-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            >
-              <option value="Athletics">Athletics / Running</option>
-              <option value="Strength">Strength / Powerlifting</option>
-              <option value="Team Sports">Team Sports</option>
-              <option value="Racquet Sports">Racquet Sports</option>
-              <option value="Combat Sports">Combat Sports</option>
-              <option value="Water Sports">Water Sports</option>
-              <option value="Other">Other Category</option>
-            </select>
+            <div>
+              <label className="mb-2 block text-xs font-semibold text-slate-400">
+                Sport name
+              </label>
+              <input
+                required
+                maxLength={80}
+                value={newSportName}
+                onChange={(event) => setNewSportName(event.target.value)}
+                placeholder="e.g. Olympic Weightlifting"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-600 focus:border-emerald-500"
+              />
+            </div>
 
-            <div className="flex space-x-2">
+            <div>
+              <label className="mb-2 block text-xs font-semibold text-slate-400">
+                Sport category
+              </label>
+              <select
+                value={newSportCategory}
+                onChange={(event) => setNewSportCategory(event.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-emerald-500"
+              >
+                {categories.map((category) => (
+                  <option key={category.value} value={category.value}>
+                    {category.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex gap-2 pt-1">
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex-1 bg-emerald-500 hover:bg-emerald-400 text-dark-950 font-bold py-2 rounded-xl text-sm transition-colors"
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 py-3 text-sm font-bold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-50"
               >
-                {isSubmitting ? 'Saving...' : 'Save Sport'}
+                {isSubmitting && (
+                  <LoaderCircle className="h-4 w-4 animate-spin" />
+                )}
+                {isSubmitting ? 'Saving...' : 'Save sport'}
               </button>
               <button
                 type="button"
-                onClick={() => setIsAdding(false)}
-                className="px-4 bg-dark-800 hover:bg-dark-700 text-slate-400 py-2 rounded-xl text-sm"
+                onClick={() => {
+                  setIsAdding(false);
+                  setError(null);
+                }}
+                disabled={isSubmitting}
+                className="rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold text-slate-300 hover:bg-slate-800"
               >
                 Cancel
               </button>

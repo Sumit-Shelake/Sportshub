@@ -1,15 +1,36 @@
+
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   Plus, Search, Dumbbell, Pencil, Trash2, ClipboardList,
   ArrowUpRight, ArrowDownRight, Layers3, Activity,
+  FileSpreadsheet, Columns3, Target, RefreshCw, ListChecks,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 
 import { apiClient, getApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type { Aim, WorkoutType } from '../types';
 import { WorkoutTypeModal } from '../components/workouts/WorkoutTypeModal';
+
+interface ExerciseTemplatePreview {
+  id: string;
+  name: string;
+  order: number;
+  notes?: string | null;
+  sets: Array<{
+    setNumber: number;
+    reps?: number | null;
+    weight?: number | null;
+    distance?: number | null;
+    durationSeconds?: number | null;
+    restSeconds?: number | null;
+  }>;
+}
+
+type BuilderWorkoutType = WorkoutType & {
+  exerciseTemplates?: ExerciseTemplatePreview[];
+};
 
 export const WorkoutBuilder: React.FC = () => {
   const { activeSport } = useAuth();
@@ -19,19 +40,24 @@ export const WorkoutBuilder: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<WorkoutType | null>(null);
   const [deleteError, setDeleteError] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const { data: templates = [], isLoading, isError, error, refetch } =
-    useQuery<WorkoutType[]>({
-      queryKey: ['workout-types', activeSport?.id],
-      queryFn: async () => {
-        if (!activeSport) return [];
-        const response = await apiClient.get(
-          `/workout-types?sportId=${activeSport.id}`
-        );
-        return response.data?.data?.workoutTypes ?? [];
-      },
-      enabled: !!activeSport,
-    });
+  const {
+    data: templates = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isFetching,
+  } = useQuery<BuilderWorkoutType[]>({
+    queryKey: ['workout-types', activeSport?.id],
+    queryFn: async () => {
+      if (!activeSport) return [];
+      const response = await apiClient.get(`/workout-types?sportId=${activeSport.id}`);
+      return response.data?.data?.workoutTypes ?? [];
+    },
+    enabled: !!activeSport,
+  });
 
   const { data: aims = [] } = useQuery<Aim[]>({
     queryKey: ['aims', activeSport?.id],
@@ -47,40 +73,62 @@ export const WorkoutBuilder: React.FC = () => {
     const term = search.trim().toLowerCase();
     if (!term) return templates;
 
-    return templates.filter((template) =>
-      [
+    return templates.filter((template) => {
+      const searchableValues = [
         template.name,
         template.description || '',
         template.primaryMetricName,
-        ...(template.customFields || []).map((field) => field.name),
-      ].some((value) => value.toLowerCase().includes(term))
-    );
+        template.primaryMetricUnit,
+        ...(template.customFields || []).flatMap((field) => [
+          field.name,
+          field.unit || '',
+          field.type,
+        ]),
+        ...(template.exerciseTemplates || []).flatMap((exercise) => [
+          exercise.name,
+          exercise.notes || '',
+        ]),
+      ];
+
+      return searchableValues.some((value) =>
+        value.toLowerCase().includes(term),
+      );
+    });
   }, [templates, search]);
+
+  const totalCustomFields = templates.reduce(
+    (total, item) => total + (item.customFields?.length || 0),
+    0,
+  );
+
+  const totalExercises = templates.reduce(
+    (total, item) => total + (item.exerciseTemplates?.length || 0),
+    0,
+  );
 
   const openCreate = () => {
     setSelectedTemplate(null);
     setModalOpen(true);
   };
 
-  const openEdit = (template: WorkoutType) => {
+  const openEdit = (template: BuilderWorkoutType) => {
     setSelectedTemplate(template);
     setModalOpen(true);
   };
 
-  const handleDelete = async (template: WorkoutType) => {
-    const confirmed = window.confirm(
-      `Delete "${template.name}" template? Existing workout history may depend on this template.`
-    );
-
-    if (!confirmed) return;
+  const handleDelete = async (template: BuilderWorkoutType) => {
+    if (!window.confirm(`Delete "${template.name}" template?`)) return;
 
     setDeleteError('');
+    setDeletingId(template.id);
 
     try {
       await apiClient.delete(`/workout-types/${template.id}`);
       await queryClient.invalidateQueries({ queryKey: ['workout-types'] });
     } catch (err) {
       setDeleteError(getApiError(err, 'Could not delete this template.'));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -106,8 +154,8 @@ export const WorkoutBuilder: React.FC = () => {
           <h1 className="mt-2 text-2xl font-black text-white md:text-3xl">
             Workout Builder
           </h1>
-          <p className="mt-2 text-sm text-slate-400">
-            Create reusable training templates for {activeSport.name}.
+          <p className="mt-2 max-w-2xl text-sm text-slate-400">
+            Create reusable exercise-based workout sheets for {activeSport.name}.
           </p>
         </div>
 
@@ -120,33 +168,28 @@ export const WorkoutBuilder: React.FC = () => {
         </button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center gap-2 text-slate-400">
-            <Layers3 className="h-4 w-4" />
-            <span className="text-xs">Templates</span>
-          </div>
-          <p className="mt-2 text-2xl font-black text-white">{templates.length}</p>
-        </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat icon={<Layers3 className="h-4 w-4" />} label="Templates" value={templates.length} />
+        <Stat icon={<ListChecks className="h-4 w-4" />} label="Exercises" value={totalExercises} />
+        <Stat icon={<Columns3 className="h-4 w-4" />} label="Custom columns" value={totalCustomFields} />
+        <Stat
+          icon={<Target className="h-4 w-4" />}
+          label="Goal-linked templates"
+          value={templates.filter((item) => !!item.linkedAimId).length}
+        />
+      </div>
 
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center gap-2 text-slate-400">
-            <ClipboardList className="h-4 w-4" />
-            <span className="text-xs">Custom metrics</span>
+      <div className="rounded-2xl border border-emerald-500/15 bg-emerald-500/[0.04] p-4">
+        <div className="flex items-start gap-3">
+          <FileSpreadsheet className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+          <div>
+            <h2 className="text-sm font-bold text-white">Exercise-based training sheets</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-400">
+              Add multiple exercises to each template and configure sets, reps, weight,
+              distance, duration and rest. When you log a session, you can record the
+              actual values for every set separately.
+            </p>
           </div>
-          <p className="mt-2 text-2xl font-black text-white">
-            {templates.reduce((total, item) => total + (item.customFields?.length || 0), 0)}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center gap-2 text-slate-400">
-            <Activity className="h-4 w-4" />
-            <span className="text-xs">Linked aims</span>
-          </div>
-          <p className="mt-2 text-2xl font-black text-white">
-            {templates.filter((item) => !!item.linkedAimId).length}
-          </p>
         </div>
       </div>
 
@@ -154,18 +197,30 @@ export const WorkoutBuilder: React.FC = () => {
         <div>
           <h2 className="font-bold text-white">Your workout templates</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Each template defines the metrics you want to record for a workout.
+            {filteredTemplates.length} of {templates.length} templates
           </p>
         </div>
 
-        <div className="relative w-full sm:max-w-xs">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search templates or metrics..."
-            className="w-full rounded-xl border border-slate-800 bg-slate-900 py-2.5 pl-10 pr-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500/50"
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search templates or exercises..."
+              className="w-full rounded-xl border border-slate-800 bg-slate-900 py-2.5 pl-10 pr-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500/50"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            title="Refresh templates"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-800 bg-slate-900 text-slate-400 hover:text-white disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
+          </button>
         </div>
       </div>
 
@@ -177,7 +232,7 @@ export const WorkoutBuilder: React.FC = () => {
 
       {isLoading ? (
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-sm text-slate-400">
-          Loading your workout templates...
+          Loading templates...
         </div>
       ) : isError ? (
         <div className="rounded-2xl border border-red-500/20 bg-slate-900 p-8 text-center">
@@ -200,7 +255,7 @@ export const WorkoutBuilder: React.FC = () => {
           <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
             {search
               ? 'Try another search term.'
-              : 'Create your first reusable template. Choose a main metric and add any extra fields you want to track.'}
+              : 'Create a template, add exercises and define the sets you want to track.'}
           </p>
           {!search && (
             <button
@@ -242,8 +297,9 @@ export const WorkoutBuilder: React.FC = () => {
                   </button>
                   <button
                     onClick={() => handleDelete(template)}
+                    disabled={deletingId === template.id}
                     title="Delete template"
-                    className="rounded-lg p-2 text-slate-400 hover:bg-red-500/10 hover:text-red-400"
+                    className="rounded-lg p-2 text-slate-400 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-40"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -274,42 +330,90 @@ export const WorkoutBuilder: React.FC = () => {
 
               <div className="mt-4">
                 <div className="mb-2 flex items-center justify-between">
-                  <p className="text-xs font-semibold text-slate-300">Custom fields</p>
+                  <p className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <ListChecks className="h-3.5 w-3.5 text-emerald-400" />
+                    Exercise plan
+                  </p>
                   <span className="text-[10px] text-slate-500">
-                    {template.customFields?.length || 0} fields
+                    {template.exerciseTemplates?.length || 0} exercises
                   </span>
                 </div>
 
-                {template.customFields?.length ? (
+                {template.exerciseTemplates?.length ? (
+                  <div className="space-y-2">
+                    {[...template.exerciseTemplates]
+                      .sort((a, b) => a.order - b.order)
+                      .map((exercise) => (
+                        <div key={exercise.id} className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-white">{exercise.name}</span>
+                            <span className="text-[10px] text-emerald-300">
+                              {exercise.sets?.length || 0} sets
+                            </span>
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {(exercise.sets || []).map((set) => (
+                              <span
+                                key={set.setNumber}
+                                className="rounded-md bg-slate-800 px-2 py-1 text-[10px] text-slate-300"
+                              >
+                                S{set.setNumber}
+                                {set.reps != null ? ` · ${set.reps} reps` : ''}
+                                {set.weight != null ? ` · ${set.weight} kg` : ''}
+                                {set.distance != null ? ` · ${set.distance} km` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-dashed border-slate-700 p-3 text-xs text-slate-500">
+                    No exercises added yet. Edit this template to add an exercise plan.
+                  </p>
+                )}
+              </div>
+
+              {!!template.customFields?.length && (
+                <div className="mt-4">
+                  <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Columns3 className="h-3.5 w-3.5 text-emerald-400" />
+                    {template.customFields.length} custom tracking columns
+                  </p>
                   <div className="flex flex-wrap gap-2">
                     {template.customFields.map((field, index) => (
                       <span
                         key={`${field.name}-${index}`}
-                        className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-300"
+                        className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-[10px] text-slate-400"
                       >
-                        {field.name}
-                        {field.unit ? ` (${field.unit})` : ''}
-                        <span className="ml-1 text-slate-500">· {field.type}</span>
+                        {field.name}{field.unit ? ` (${field.unit})` : ''}
                       </span>
                     ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-slate-500">No additional metrics.</p>
-                )}
-              </div>
-
-              {template.linkedAim && (
-                <div className="mt-4 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
-                  Linked aim: {template.linkedAim.title}
                 </div>
               )}
 
-              <div className="mt-5 border-t border-slate-800 pt-4">
+              {template.linkedAim && (
+                <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
+                  <Target className="h-3.5 w-3.5 shrink-0" />
+                  <span className="min-w-0 truncate">Linked goal: {template.linkedAim.title}</span>
+                </div>
+              )}
+
+              <div className="mt-5 flex flex-wrap gap-x-5 gap-y-3 border-t border-slate-800 pt-4">
                 <Link
-                  to="/log"
+                  to={`/workout-sheet/${template.id}`}
                   className="inline-flex items-center gap-2 text-xs font-bold text-emerald-400 hover:text-emerald-300"
                 >
-                  Log a session using this template
+                  <FileSpreadsheet className="h-4 w-4" />
+                  View workout sheet
+                </Link>
+                <Link
+                  to="/log"
+                  className="inline-flex items-center gap-2 text-xs font-bold text-slate-400 hover:text-white"
+                >
+                  <ClipboardList className="h-4 w-4" />
+                  Log a session
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
@@ -331,3 +435,17 @@ export const WorkoutBuilder: React.FC = () => {
     </div>
   );
 };
+
+const Stat: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  value: number;
+}> = ({ icon, label, value }) => (
+  <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+    <div className="flex items-center gap-2 text-emerald-400">
+      {icon}
+      <span className="text-xs text-slate-400">{label}</span>
+    </div>
+    <p className="mt-2 text-2xl font-black text-white">{value}</p>
+  </div>
+);
